@@ -1,0 +1,78 @@
+"use client";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useStaff } from "@/lib/staff";
+import { Badge, Button, Card, Empty, ErrorNote, Input, Modal, Skeleton, useToast } from "@/components/ui";
+import { SERVICE_LABEL, StatusBadge } from "./common";
+import { money, pad2, timeAgo } from "@/lib/utils";
+
+export function RequestsList() {
+  const { api } = useStaff(); const qc = useQueryClient(); const toast = useToast();
+  const q = useQuery({ queryKey: ["requests"], queryFn: () => api("/staff/service-requests"), refetchInterval: 20000 });
+  const set = async (id: string, status: string) => { try { await api(`/service-requests/${id}`, { method: "PATCH", body: { status } }); qc.invalidateQueries({ queryKey: ["requests"] }); qc.invalidateQueries({ queryKey: ["floor"] }); } catch (e: any) { toast(e.message, "error"); } };
+  if (q.isLoading) return <Skeleton className="h-40" />;
+  if (q.error) return <ErrorNote error={q.error} retry={() => q.refetch()} />;
+  if (!q.data.data.length) return <Empty title="All caught up" hint="Water, plates and other service calls appear here. Ordering-access approvals are under Sessions." />;
+  return <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{q.data.data.map((r: any) => (
+    <Card key={r.id} className="space-y-2 p-4"><li className="list-none space-y-2">
+      <div className="flex items-center justify-between"><span className="font-display text-2xl">Table {pad2(r.table_number)}</span><StatusBadge s={r.status} /></div>
+      <p>{SERVICE_LABEL[r.type]}{r.note && <span className="text-muted"> · {r.note}</span>}</p><p className="text-xs text-muted">{timeAgo(r.created_at)}</p>
+      <div className="flex gap-2">{r.status === "open" && <Button size="sm" variant="outline" onClick={() => set(r.id, "acknowledged")}>Acknowledge</Button>}<Button size="sm" onClick={() => set(r.id, "resolved")}>Resolve</Button></div></li></Card>))}</ul>;
+}
+
+export function SessionsList() {
+  const { api, can } = useStaff(); const qc = useQueryClient(); const toast = useToast();
+  const [code, setCode] = useState<string | null>(null);
+  const q = useQuery({ queryKey: ["sessions"], queryFn: () => api("/staff/sessions"), refetchInterval: 20000 });
+  const run = async (fn: () => Promise<any>, ok: string) => { try { const r = await fn(); toast(ok, "success"); qc.invalidateQueries({ queryKey: ["sessions"] }); qc.invalidateQueries({ queryKey: ["floor"] }); return r; } catch (e: any) { toast(e.message, "error"); } };
+  if (q.isLoading) return <Skeleton className="h-40" />;
+  if (q.error) return <ErrorNote error={q.error} retry={() => q.refetch()} />;
+  if (!q.data.data.length) return <Empty title="No live sessions" hint="Sessions appear when guests request ordering access." />;
+  return (<>
+    <div className="overflow-x-auto"><table className="w-full min-w-[34rem] text-left text-sm"><thead className="text-muted"><tr><th className="py-2">Table</th><th>Status</th><th>Opened</th><th /></tr></thead>
+      <tbody className="divide-y divide-line">{q.data.data.map((s: any) => (
+        <tr key={s.id}><td className="py-3 font-display text-lg">{pad2(s.table_number)}</td><td><StatusBadge s={s.status} /></td><td>{timeAgo(s.created_at)}</td>
+          <td className="space-x-2 py-2 text-right">
+            {s.status === "pending" && can("owner", "manager", "waiter") && <><Button size="sm" onClick={async () => { const r = await run(() => api(`/tables/${s.table_id}/approve-session`, { method: "POST", body: { approve: true } }), "Approved"); if (r?.code) setCode(r.code); }}>Approve</Button><Button size="sm" variant="outline" onClick={() => run(() => api(`/tables/${s.table_id}/approve-session`, { method: "POST", body: { approve: false } }), "Rejected")}>Reject</Button></>}
+            {s.status !== "pending" && can("owner", "manager", "waiter") && <Button size="sm" variant="outline" onClick={async () => { const r = await run(() => api(`/sessions/${s.id}/staff-code`, { method: "POST" }), "New code ready"); if (r?.code) setCode(r.code); }}>New code</Button>}
+            {s.status !== "pending" && <Button size="sm" variant="ghost" onClick={() => { if (confirm("Close this session?")) run(() => api(`/sessions/${s.id}/close`, { method: "POST" }), "Closed"); }}>Close</Button>}
+          </td></tr>))}</tbody></table></div>
+    <Modal open={!!code} onClose={() => setCode(null)} title="Table code"><p className="text-center font-display text-6xl tracking-[0.3em]">{code}</p><p className="mt-3 text-center text-sm text-muted">Shown once. The old code no longer works.</p></Modal>
+  </>);
+}
+
+export function BillingList() {
+  const { api, can } = useStaff(); const qc = useQueryClient(); const toast = useToast();
+  const q = useQuery({ queryKey: ["billing"], queryFn: () => api("/staff/billing"), refetchInterval: 20000 });
+  const pay = async (b: any, method: string) => {
+    if (!confirm(`Record ${method.replace("_", " ")} payment of ${money(b.amount_due)} for table ${b.table_number}?`)) return;
+    try { await api(`/staff/billing/${b.session_id}/record-payment`, { method: "POST", body: { method } }); toast("Payment recorded", "success"); qc.invalidateQueries({ queryKey: ["billing"] }); qc.invalidateQueries({ queryKey: ["floor"] }); } catch (e: any) { toast(e.message, "error"); }
+  };
+  if (q.isLoading) return <Skeleton className="h-40" />;
+  if (q.error) return <ErrorNote error={q.error} retry={() => q.refetch()} />;
+  if (!q.data.data.length) return <Empty title="No open bills" hint="Bills appear here once a table requests one." />;
+  return <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{q.data.data.map((b: any) => (
+    <Card key={b.id} className="space-y-2 p-4">
+      <div className="flex items-center justify-between"><span className="font-display text-2xl">Table {pad2(b.table_number)}</span><StatusBadge s={b.status} /></div>
+      <p className="text-sm text-muted">Orders {b.orders.join(", ")}</p>
+      <div className="flex justify-between text-sm"><span>Total</span><b>{money(b.total)}</b></div><div className="flex justify-between text-sm"><span>Due</span><b>{money(b.amount_due)}</b></div>
+      {b.status !== "paid" && can("owner", "manager") && <div className="flex flex-wrap gap-2 pt-1"><Button size="sm" onClick={() => pay(b, "cash")}>Cash received</Button><Button size="sm" variant="outline" onClick={() => pay(b, "card_pos")}>Card machine</Button><Button size="sm" variant="outline" onClick={() => pay(b, "upi_pos")}>UPI at counter</Button></div>}
+      {b.receipt_number && <p className="text-xs text-muted">Receipt {b.receipt_number}</p>}
+    </Card>))}</div>;
+}
+
+export function PaymentsList() {
+  const { api, can } = useStaff(); const qc = useQueryClient(); const toast = useToast();
+  const q = useQuery({ queryKey: ["payments"], queryFn: () => api("/staff/payments") });
+  const refund = async (p: any) => {
+    const v = window.prompt(`Refund amount (max ${p.amount}). Leave blank for full refund.`); if (v === null) return;
+    const reason = window.prompt("Reason?") || undefined;
+    try { await api(`/payments/${p.id}/refund`, { method: "POST", body: { amount: v ? Number(v) : undefined, reason } }); toast("Refund recorded", "success"); qc.invalidateQueries({ queryKey: ["payments"] }); } catch (e: any) { toast(e.message, "error"); }
+  };
+  if (q.isLoading) return <Skeleton className="h-40" />;
+  if (q.error) return <ErrorNote error={q.error} retry={() => q.refetch()} />;
+  if (!q.data.data.length) return <Empty title="No payments yet" />;
+  return <div className="overflow-x-auto"><table className="w-full min-w-[40rem] text-left text-sm"><thead className="text-muted"><tr><th className="py-2">When</th><th>Table</th><th>Method</th><th>Amount</th><th>Status</th><th /></tr></thead>
+    <tbody className="divide-y divide-line">{q.data.data.map((p: any) => <tr key={p.id}><td className="py-3">{new Date(p.captured_at || p.created_at).toLocaleString()}</td><td>{pad2(p.table_number)}</td><td className="capitalize">{(p.method || p.provider).replace("_", " ")}</td><td>{money(p.amount)}{Number(p.refunded) > 0 && <span className="text-xs text-danger"> (−{money(p.refunded)})</span>}</td><td><StatusBadge s={p.status} />{p.failure_reason && <span className="block text-xs text-muted">{p.failure_reason}</span>}</td>
+      <td className="text-right">{["captured", "partially_refunded"].includes(p.status) && can("owner", "manager") && <Button size="sm" variant="outline" onClick={() => refund(p)}>Refund</Button>}</td></tr>)}</tbody></table></div>;
+}

@@ -1,0 +1,88 @@
+"use client";
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Clock } from "lucide-react";
+import { useStaff } from "@/lib/staff";
+import { Badge, Button, Card, Empty, ErrorNote, Input, Skeleton, useToast } from "@/components/ui";
+import { CANCELLABLE, NEXT, StatusBadge } from "./common";
+import { money, timeAgo } from "@/lib/utils";
+import { cn } from "@/lib/utils";
+
+export function useOrderActions() {
+  const { api, me } = useStaff();
+  const qc = useQueryClient();
+  const toast = useToast();
+  return useMutation({
+    mutationFn: ({ id, status, reason }: { id: string; status: string; reason?: string }) => api(`/orders/${id}/status`, { method: "PATCH", body: { status, reason } }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["orders"] }); qc.invalidateQueries({ queryKey: ["floor"] }); qc.invalidateQueries({ queryKey: ["table-detail"] }); },
+    onError: (e: any) => toast(e.message, "error"),
+  });
+}
+
+export function OrderActions({ o }: { o: any }) {
+  const { me, api } = useStaff();
+  const act = useOrderActions();
+  const toast = useToast();
+  const qc = useQueryClient();
+  const role = me.is_super_admin ? "owner" : me.role;
+  const next = (NEXT[o.status] || []).filter((n) => n.roles.includes(role));
+  const canCancel = CANCELLABLE.includes(o.status) && ["owner", "manager", "waiter"].includes(role);
+  return (
+    <div className="flex flex-wrap gap-2">
+      {next.map((n) => <Button key={n.to} size="sm" loading={act.isPending && act.variables?.id === o.id} onClick={() => act.mutate({ id: o.id, status: n.to })}>{n.label}</Button>)}
+      {canCancel && <Button size="sm" variant="outline" onClick={() => { const reason = window.prompt("Reason for cancelling (shown to the table)?"); if (reason !== null) act.mutate({ id: o.id, status: "cancelled", reason }); }}>Cancel</Button>}
+      {["owner", "manager", "waiter"].includes(role) && !o.assigned_to_user_id && !["served", "cancelled"].includes(o.status) && <Button size="sm" variant="ghost" onClick={async () => { try { await api(`/orders/${o.id}/assign`, { method: "PATCH" }); qc.invalidateQueries({ queryKey: ["orders"] }); toast("Assigned to you", "success"); } catch (e: any) { toast(e.message, "error"); } }}>Take it</Button>}
+    </div>
+  );
+}
+
+export function OrderCard({ o, compact }: { o: any; compact?: boolean }) {
+  return (
+    <Card className={cn("space-y-3 p-4", o.status === "new" && "border-[#24527A] ring-2 ring-[#24527A]/20")}>
+      <div className="flex items-center justify-between"><div><p className="font-display text-xl leading-none">#{o.order_number}</p><p className="mt-1 text-sm text-muted">Table {String(o.table_number).padStart(2, "0")}</p></div><div className="text-right"><StatusBadge s={o.status} /><p className="mt-1 flex items-center justify-end gap-1 text-xs text-muted"><Clock size={12} />{timeAgo(o.placed_at)}</p></div></div>
+      <ul className="space-y-1.5 text-[15px]">{o.items.map((i: any) => <li key={i.id}><b>{i.quantity}×</b> {i.name}{i.variant_name && ` (${i.variant_name})`}{i.addons?.length > 0 && <span className="text-sm text-muted"> + {i.addons.map((a: any) => a.name).join(", ")}</span>}{i.instructions && <p className="ml-5 rounded bg-[#F6E7C6] px-2 py-0.5 text-sm">⚠ {i.instructions}</p>}</li>)}</ul>
+      {o.estimated_ready_at && ["accepted", "preparing"].includes(o.status) && <p className="text-xs text-muted">Target ready {new Date(o.estimated_ready_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</p>}
+      {!compact && <p className="text-sm text-muted">Total {money(o.total)}</p>}
+      <OrderActions o={o} />
+    </Card>
+  );
+}
+
+export function OrdersTable({ title }: { title?: string }) {
+  const { api } = useStaff();
+  const [status, setStatus] = useState(""); const [q, setQ] = useState(""); const [from, setFrom] = useState(""); const [to, setTo] = useState("");
+  const qs = new URLSearchParams({ ...(status && { status }), ...(q && { q }), ...(from && { date_from: new Date(from).toISOString() }), ...(to && { date_to: new Date(to + "T23:59:59").toISOString() }) }).toString();
+  const query = useQuery({ queryKey: ["orders", "list", qs], queryFn: () => api(`/staff/orders?${qs}`) });
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-2">
+        <Input className="max-w-[12rem]" placeholder="Search order #" aria-label="Search order number" value={q} onChange={(e) => setQ(e.target.value)} />
+        <select aria-label="Status" className="min-h-11 rounded-xl border border-line bg-white px-3" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">All statuses</option>{["new", "accepted", "preparing", "ready", "served", "cancelled"].map((s) => <option key={s}>{s}</option>)}</select>
+        <Input type="date" aria-label="From date" className="max-w-[10rem]" value={from} onChange={(e) => setFrom(e.target.value)} /><Input type="date" aria-label="To date" className="max-w-[10rem]" value={to} onChange={(e) => setTo(e.target.value)} />
+      </div>
+      {query.isLoading && <Skeleton className="h-40" />}
+      {query.error && <ErrorNote error={query.error} retry={() => query.refetch()} />}
+      {query.data?.data.length === 0 && <Empty title="No orders match" />}
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{query.data?.data.map((o: any) => <OrderCard key={o.id} o={o} />)}</div>
+      {query.data && <p className="text-sm text-muted">{query.data.total} order(s)</p>}
+    </div>
+  );
+}
+
+const COLS = [{ k: "new", t: "New" }, { k: "accepted", t: "Accepted" }, { k: "preparing", t: "Preparing" }, { k: "ready", t: "Ready" }];
+export function KitchenBoard() {
+  const { api } = useStaff();
+  const q = useQuery({ queryKey: ["orders", "kitchen"], queryFn: () => api("/staff/orders?active_only=true&page_size=200"), refetchInterval: 20000 });
+  if (q.isLoading) return <Skeleton className="h-64" />;
+  if (q.error) return <ErrorNote error={q.error} retry={() => q.refetch()} />;
+  const orders: any[] = q.data.data;
+  return (
+    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      {COLS.map((c) => { const l = orders.filter((o) => o.status === c.k); return (
+        <section key={c.k} aria-label={c.t} className="space-y-3 rounded-2xl bg-line/40 p-3">
+          <h2 className="flex items-center justify-between px-1 text-lg">{c.t}<Badge>{l.length}</Badge></h2>
+          {l.length === 0 ? <p className="p-4 text-center text-sm text-muted">Nothing here</p> : l.map((o) => <OrderCard key={o.id} o={o} compact />)}
+        </section>); })}
+    </div>
+  );
+}

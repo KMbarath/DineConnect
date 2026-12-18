@@ -1,0 +1,180 @@
+import uuid
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+
+class LoginIn(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=200)
+
+
+class RefreshIn(BaseModel):
+    refresh_token: str
+
+
+class ActivationIn(BaseModel):
+    display_name: str = Field(default="Host", min_length=1, max_length=60)
+
+
+class JoinIn(BaseModel):
+    table_id: uuid.UUID
+    code: str = Field(min_length=4, max_length=10, pattern=r"^\d+$")
+    display_name: str = Field(default="Guest", min_length=1, max_length=60)
+
+
+class ApproveIn(BaseModel):
+    approve: bool = True
+
+
+class CartAddIn(BaseModel):
+    menu_item_id: uuid.UUID
+    variant_id: uuid.UUID | None = None
+    addon_ids: list[uuid.UUID] = []
+    quantity: int = Field(default=1, ge=1, le=50)
+    instructions: str | None = Field(default=None, max_length=300)
+
+
+class CartPatchIn(BaseModel):
+    quantity: int | None = Field(default=None, ge=0, le=50)
+    delta: int | None = Field(default=None, ge=-50, le=50)
+    instructions: str | None = Field(default=None, max_length=300)
+
+
+class OrderIn(BaseModel):
+    note: str | None = Field(default=None, max_length=300)
+
+
+class StatusIn(BaseModel):
+    status: Literal["accepted", "preparing", "ready", "served", "cancelled"]
+    reason: str | None = Field(default=None, max_length=200)
+
+
+class ServiceIn(BaseModel):
+    type: Literal["need_waiter", "need_water", "extra_plates", "cutlery", "assistance", "other"]
+    note: str | None = Field(default=None, max_length=300)
+
+
+class ServicePatchIn(BaseModel):
+    status: Literal["acknowledged", "resolved"]
+
+
+class VerifyPaymentIn(BaseModel):
+    razorpay_order_id: str
+    razorpay_payment_id: str
+    razorpay_signature: str
+
+
+class OfflinePaymentIn(BaseModel):
+    method: Literal["cash", "card_pos", "upi_pos"]
+    amount: Decimal | None = Field(default=None, gt=0)
+
+
+class RefundIn(BaseModel):
+    amount: Decimal | None = Field(default=None, gt=0)
+    reason: str | None = Field(default=None, max_length=300)
+
+
+class GameRoomIn(BaseModel):
+    game: str
+    scope: Literal["single", "table", "restaurant"] = "table"
+
+
+class GameActionIn(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+
+# -------- management --------
+class CategoryIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    sort_order: int = 0
+    is_active: bool = True
+
+
+class VariantIn(BaseModel):
+    name: str = Field(max_length=100)
+    price_delta: Decimal = Decimal("0")
+    is_default: bool = False
+
+
+class AddonIn(BaseModel):
+    name: str = Field(max_length=100)
+    price: Decimal = Field(default=Decimal("0"), ge=0)
+
+
+class ItemIn(BaseModel):
+    category_id: uuid.UUID
+    name: str = Field(min_length=1, max_length=200)
+    description: str | None = None
+    price: Decimal = Field(ge=0, max_digits=10, decimal_places=2)
+    image_url: str | None = Field(default=None, max_length=500)
+    ingredients: list[str] = []
+    allergens: list[str] = []
+    is_veg: bool = True
+    spice_level: int = Field(default=0, ge=0, le=3)
+    prep_time_minutes: int = Field(default=15, ge=1, le=240)
+    is_popular: bool = False
+    is_bestseller: bool = False
+    is_featured: bool = False
+    is_available: bool = True
+    stock_quantity: int | None = Field(default=None, ge=0)
+    sort_order: int = 0
+    pairs_with: list[uuid.UUID] = []
+    variants: list[VariantIn] | None = None
+    addons: list[AddonIn] | None = None
+
+
+class TableIn(BaseModel):
+    number: int = Field(ge=1, le=9999)
+    label: str | None = Field(default=None, max_length=100)
+    capacity: int = Field(default=4, ge=1, le=50)
+
+
+class StaffIn(BaseModel):
+    email: EmailStr
+    full_name: str = Field(min_length=1, max_length=200)
+    password: str = Field(min_length=8, max_length=200)
+    role: Literal["owner", "manager", "waiter", "kitchen"]
+
+
+class StaffPatchIn(BaseModel):
+    role: Literal["owner", "manager", "waiter", "kitchen"] | None = None
+    is_active: bool | None = None
+    password: str | None = Field(default=None, min_length=8, max_length=200)
+
+
+class SettingsIn(BaseModel):
+    tax_percent: Decimal | None = Field(default=None, ge=0, le=100)
+    service_charge_percent: Decimal | None = Field(default=None, ge=0, le=100)
+    discount_percent: Decimal | None = Field(default=None, ge=0, le=100)
+    session_code_length: int | None = Field(default=None, ge=4, le=10)
+    session_code_ttl_minutes: int | None = Field(default=None, ge=1, le=240)
+    session_idle_expiry_hours: int | None = Field(default=None, ge=1, le=48)
+
+
+class WifiIn(BaseModel):
+    ssid: str = Field(min_length=1, max_length=100)
+    password: str | None = Field(default=None, max_length=200)
+    security: str = "WPA2"
+    instructions: str | None = None
+    is_enabled: bool = True
+
+
+class RestaurantIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    slug: str = Field(min_length=2, max_length=100, pattern=r"^[a-z0-9-]+$")
+    tagline: str | None = None
+    address: str | None = None
+    owner_email: EmailStr
+    owner_name: str
+    owner_password: str = Field(min_length=8)
+
+
+class RestaurantPatchIn(BaseModel):
+    name: str | None = None
+    tagline: str | None = None
+    logo_url: str | None = None
+    cover_url: str | None = None
+    address: str | None = None
+    is_active: bool | None = None
