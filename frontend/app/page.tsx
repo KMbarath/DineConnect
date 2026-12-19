@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { ChevronRight, QrCode, Smartphone, UtensilsCrossed, UsersRound } from "lucide-react";
 
-const demoTableUrl = "/r/the-grand-kitchen/table/61b4d109-d935-45d0-97ee-f9766dda2948?q=4KvyCpNYfOsNDTXTToKwHEh_";
+export const dynamic = "force-dynamic";
 
 export default function Home() {
+  const demoTableUrl = process.env.DEMO_TABLE_URL;
+
   return (
     <main className="relative min-h-[100dvh] overflow-hidden bg-paper">
       <div className="absolute inset-x-0 top-0 h-72 bg-forest-soft/70" />
@@ -34,13 +36,17 @@ export default function Home() {
                 Scan your table code, browse the menu, share a cart and order without leaving your seat.
               </p>
               <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-                <Link
-                  href={demoTableUrl}
-                  className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-forest px-5 font-medium text-white shadow-soft transition-colors hover:bg-forest-dark"
-                >
-                  Try Table 5
-                  <ChevronRight size={18} />
-                </Link>
+                {demoTableUrl ? (
+                  <Link href={demoTableUrl} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-forest px-5 font-medium text-white shadow-soft transition-colors hover:bg-forest-dark">
+                    Try demo table
+                    <ChevronRight size={18} />
+                  </Link>
+                ) : (
+                  <Link href="#customer-entry" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-forest px-5 font-medium text-white shadow-soft transition-colors hover:bg-forest-dark">
+                    How customers get started
+                    <ChevronRight size={18} />
+                  </Link>
+                )}
                 <Link
                   href="/staff/login"
                   className="inline-flex min-h-12 items-center justify-center rounded-xl border border-line bg-card px-5 font-medium text-ink shadow-soft hover:bg-white"
@@ -76,7 +82,7 @@ export default function Home() {
           </div>
         </section>
 
-        <section aria-label="Choose an account flow" className="grid gap-4 pb-8 md:grid-cols-2">
+        <section id="customer-entry" aria-label="Choose an account flow" className="grid gap-4 pb-8 md:grid-cols-2">
           <div className="rounded-2xl border border-line bg-card p-5 shadow-soft sm:p-6">
             <div className="flex items-center gap-3">
               <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-forest-soft text-forest"><UsersRound size={21} /></span>
@@ -110,9 +116,13 @@ export default function Home() {
               Customers do not need a permanent account. Scan the QR code at your table, enter your name and request access. The waiter approves the guest session before ordering.
             </p>
             <div className="mt-5">
-              <Link href={demoTableUrl} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line bg-white px-4 text-sm font-medium text-ink hover:bg-paper">
-                Try the customer guest flow <ChevronRight size={17} />
-              </Link>
+              {demoTableUrl ? (
+                <Link href={demoTableUrl} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line bg-white px-4 text-sm font-medium text-ink hover:bg-paper">
+                  Try the customer guest flow <ChevronRight size={17} />
+                </Link>
+              ) : (
+                <p className="text-sm font-medium text-forest">Use the QR code or NFC tag at your table to open its ordering page.</p>
+              )}
             </div>
           </div>
         </section>

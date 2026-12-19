@@ -1,4 +1,4 @@
-"""Owner / manager configuration: menu, tables, staff, settings, wifi, restaurants."""
+"""Owner-managed restaurant configuration: menu, tables, staff, settings and Wi-Fi."""
 import re
 import uuid
 
@@ -11,7 +11,7 @@ from app.core.errors import AppError
 from app.core.security import hash_password, new_qr_token
 from app.database.session import get_db
 from app.models import (MenuCategory, MenuItem, MenuItemAddon, MenuItemImage, MenuItemVariant, Restaurant, RestaurantSettings,
-                        RestaurantStaff, RestaurantTable, RestaurantWifiSettings, Role, TableQRCode, User, OPEN_STATUSES, TableSession)
+                        RestaurantStaff, RestaurantTable, RestaurantWifiSettings, Role, TableQRCode, User, UserRole, OPEN_STATUSES, TableSession)
 from app.models.base import utcnow
 from app.schemas.api import (CategoryIn, ItemIn, RestaurantIn, RestaurantPatchIn, SettingsIn, StaffIn, StaffPatchIn, TableIn, WifiIn)
 from app.services import events
@@ -19,6 +19,7 @@ from app.services.pricing import get_settings_row
 
 router = APIRouter(prefix="/manage", tags=["management"])
 MGR = ("owner", "manager")
+OWNER = ("owner",)
 
 
 def slugify(s: str) -> str:
@@ -36,7 +37,7 @@ def categories(ctx: StaffCtx = Depends(tenant_staff(*MGR, "waiter", "kitchen")),
 
 
 @router.post("/categories", status_code=201)
-def create_category(body: CategoryIn, ctx: StaffCtx = Depends(tenant_staff(*MGR)), db: Session = Depends(get_db)):
+def create_category(body: CategoryIn, ctx: StaffCtx = Depends(tenant_staff(*OWNER)), db: Session = Depends(get_db)):
     slug, n = slugify(body.name), 1
     while db.scalar(select(MenuCategory.id).where(MenuCategory.restaurant_id == ctx.restaurant_id, MenuCategory.slug == slug)):
         n += 1
@@ -55,7 +56,7 @@ def _own(db, model, id_, ctx):
 
 
 @router.put("/categories/{cid}")
-def update_category(cid: uuid.UUID, body: CategoryIn, ctx: StaffCtx = Depends(tenant_staff(*MGR)), db: Session = Depends(get_db)):
+def update_category(cid: uuid.UUID, body: CategoryIn, ctx: StaffCtx = Depends(tenant_staff(*OWNER)), db: Session = Depends(get_db)):
     c = _own(db, MenuCategory, cid, ctx)
     c.name, c.sort_order, c.is_active = body.name, body.sort_order, body.is_active
     db.commit()
@@ -63,7 +64,7 @@ def update_category(cid: uuid.UUID, body: CategoryIn, ctx: StaffCtx = Depends(te
 
 
 @router.delete("/categories/{cid}", status_code=204)
-def delete_category(cid: uuid.UUID, ctx: StaffCtx = Depends(tenant_staff(*MGR)), db: Session = Depends(get_db)):
+def delete_category(cid: uuid.UUID, ctx: StaffCtx = Depends(tenant_staff(*OWNER)), db: Session = Depends(get_db)):
     c = _own(db, MenuCategory, cid, ctx)
     if db.scalar(select(func.count()).select_from(MenuItem).where(MenuItem.category_id == c.id, MenuItem.deleted_at.is_(None))):
         raise AppError(409, "category_in_use", "Move or delete this category's dishes first.")
@@ -112,7 +113,7 @@ def _apply_item(db, i: MenuItem, body: ItemIn, ctx):
 
 
 @router.post("/items", status_code=201)
-def create_item(body: ItemIn, ctx: StaffCtx = Depends(tenant_staff(*MGR)), db: Session = Depends(get_db)):
+def create_item(body: ItemIn, ctx: StaffCtx = Depends(tenant_staff(*OWNER)), db: Session = Depends(get_db)):
     i = MenuItem(restaurant_id=ctx.restaurant_id, category_id=body.category_id, name=body.name, price=body.price)
     db.add(i)
     _apply_item(db, i, body, ctx)
@@ -122,7 +123,7 @@ def create_item(body: ItemIn, ctx: StaffCtx = Depends(tenant_staff(*MGR)), db: S
 
 
 @router.put("/items/{iid}")
-def update_item(iid: uuid.UUID, body: ItemIn, ctx: StaffCtx = Depends(tenant_staff(*MGR)), db: Session = Depends(get_db)):
+def update_item(iid: uuid.UUID, body: ItemIn, ctx: StaffCtx = Depends(tenant_staff(*OWNER)), db: Session = Depends(get_db)):
     i = _own(db, MenuItem, iid, ctx)
     _apply_item(db, i, body, ctx)
     db.commit()
@@ -144,7 +145,7 @@ def set_availability(iid: uuid.UUID, body: dict, ctx: StaffCtx = Depends(tenant_
 
 
 @router.delete("/items/{iid}", status_code=204)
-def delete_item(iid: uuid.UUID, ctx: StaffCtx = Depends(tenant_staff(*MGR)), db: Session = Depends(get_db)):
+def delete_item(iid: uuid.UUID, ctx: StaffCtx = Depends(tenant_staff(*OWNER)), db: Session = Depends(get_db)):
     _own(db, MenuItem, iid, ctx).deleted_at = utcnow()
     db.commit()
 
@@ -159,9 +160,23 @@ def tables(ctx: StaffCtx = Depends(tenant_staff(*MGR, "waiter")), db: Session = 
 
 
 @router.post("/tables", status_code=201)
-def create_table(body: TableIn, ctx: StaffCtx = Depends(tenant_staff(*MGR)), db: Session = Depends(get_db)):
-    if db.scalar(select(RestaurantTable.id).where(RestaurantTable.restaurant_id == ctx.restaurant_id, RestaurantTable.number == body.number)):
+def create_table(body: TableIn, ctx: StaffCtx = Depends(tenant_staff(*OWNER)), db: Session = Depends(get_db)):
+    existing = db.scalar(select(RestaurantTable).where(
+        RestaurantTable.restaurant_id == ctx.restaurant_id,
+        RestaurantTable.number == body.number,
+    ).with_for_update())
+    if existing and existing.deleted_at is None:
         raise AppError(409, "table_exists", f"Table {body.number} already exists.")
+    if existing:
+        existing.deleted_at = None
+        existing.is_active = True
+        existing.label = body.label
+        existing.capacity = body.capacity
+        for old_qr in db.scalars(select(TableQRCode).where(TableQRCode.table_id == existing.id, TableQRCode.is_active.is_(True))):
+            old_qr.is_active, old_qr.revoked_at = False, utcnow()
+        db.add(TableQRCode(restaurant_id=ctx.restaurant_id, table_id=existing.id, token=new_qr_token()))
+        db.commit()
+        return _tbl(existing)
     t = RestaurantTable(restaurant_id=ctx.restaurant_id, **body.model_dump())
     db.add(t)
     db.flush()
@@ -171,7 +186,7 @@ def create_table(body: TableIn, ctx: StaffCtx = Depends(tenant_staff(*MGR)), db:
 
 
 @router.put("/tables/{tid}")
-def update_table(tid: uuid.UUID, body: TableIn, ctx: StaffCtx = Depends(tenant_staff(*MGR)), db: Session = Depends(get_db)):
+def update_table(tid: uuid.UUID, body: TableIn, ctx: StaffCtx = Depends(tenant_staff(*OWNER)), db: Session = Depends(get_db)):
     t = _own(db, RestaurantTable, tid, ctx)
     t.label, t.capacity = body.label, body.capacity
     db.commit()
@@ -179,11 +194,13 @@ def update_table(tid: uuid.UUID, body: TableIn, ctx: StaffCtx = Depends(tenant_s
 
 
 @router.delete("/tables/{tid}", status_code=204)
-def delete_table(tid: uuid.UUID, ctx: StaffCtx = Depends(tenant_staff(*MGR)), db: Session = Depends(get_db)):
+def delete_table(tid: uuid.UUID, ctx: StaffCtx = Depends(tenant_staff(*OWNER)), db: Session = Depends(get_db)):
     t = _own(db, RestaurantTable, tid, ctx)
     if db.scalar(select(TableSession.id).where(TableSession.table_id == t.id, TableSession.status.in_(OPEN_STATUSES))):
         raise AppError(409, "table_in_use", "This table has a live session. Close it first.")
     t.deleted_at, t.is_active = utcnow(), False
+    for qr in db.scalars(select(TableQRCode).where(TableQRCode.table_id == t.id, TableQRCode.is_active.is_(True))):
+        qr.is_active, qr.revoked_at = False, utcnow()
     db.commit()
 
 
@@ -193,15 +210,15 @@ def _role(db, name) -> Role:
 
 
 @router.get("/staff")
-def list_staff(ctx: StaffCtx = Depends(tenant_staff(*MGR)), db: Session = Depends(get_db)):
+def list_staff(ctx: StaffCtx = Depends(tenant_staff(*OWNER)), db: Session = Depends(get_db)):
     rows = db.execute(select(RestaurantStaff, User, Role.name).join(User, User.id == RestaurantStaff.user_id).join(Role, Role.id == RestaurantStaff.role_id).where(RestaurantStaff.restaurant_id == ctx.restaurant_id)).all()
     return {"data": [{"id": str(s.id), "user_id": str(u.id), "email": u.email, "full_name": u.full_name, "role": r, "is_active": s.is_active} for s, u, r in rows]}
 
 
 @router.post("/staff", status_code=201)
-def create_staff(body: StaffIn, ctx: StaffCtx = Depends(tenant_staff(*MGR)), db: Session = Depends(get_db)):
-    if body.role == "owner" and ctx.role not in ("owner", "super_admin"):
-        raise AppError(403, "forbidden", "Only an owner can add another owner.")
+def create_staff(body: StaffIn, ctx: StaffCtx = Depends(tenant_staff(*OWNER)), db: Session = Depends(get_db)):
+    if body.role == "owner":
+        raise AppError(403, "forbidden", "The restaurant owner account is created during setup.")
     email = body.email.lower()
     user = db.scalar(select(User).where(User.email == email))
     if user and db.scalar(select(RestaurantStaff.id).where(RestaurantStaff.user_id == user.id, RestaurantStaff.restaurant_id == ctx.restaurant_id)):
@@ -210,6 +227,11 @@ def create_staff(body: StaffIn, ctx: StaffCtx = Depends(tenant_staff(*MGR)), db:
         user = User(email=email, full_name=body.full_name, password_hash=hash_password(body.password))
         db.add(user)
         db.flush()
+    elif user.deleted_at:
+        user.deleted_at = None
+        user.is_active = True
+        user.full_name = body.full_name
+        user.password_hash = hash_password(body.password)
     db.add(RestaurantStaff(restaurant_id=ctx.restaurant_id, user_id=user.id, role_id=_role(db, body.role).id))
     events.audit(db, "staff.created", restaurant_id=ctx.restaurant_id, actor_type="staff", actor_id=ctx.user.id, entity="user", entity_id=user.id, meta={"role": body.role})
     db.commit()
@@ -217,13 +239,16 @@ def create_staff(body: StaffIn, ctx: StaffCtx = Depends(tenant_staff(*MGR)), db:
 
 
 @router.patch("/staff/{staff_id}")
-def patch_staff(staff_id: uuid.UUID, body: StaffPatchIn, ctx: StaffCtx = Depends(tenant_staff(*MGR)), db: Session = Depends(get_db)):
+def patch_staff(staff_id: uuid.UUID, body: StaffPatchIn, ctx: StaffCtx = Depends(tenant_staff(*OWNER)), db: Session = Depends(get_db)):
     s = _own(db, RestaurantStaff, staff_id, ctx)
+    current_role = db.scalar(select(Role.name).where(Role.id == s.role_id))
+    if current_role == "owner" and (body.role not in (None, "owner") or body.is_active is False):
+        raise AppError(403, "forbidden", "The restaurant owner role and account cannot be changed here.")
     if s.user_id == ctx.user.id and (body.is_active is False or (body.role and body.role != ctx.role)):
         raise AppError(400, "self_change", "You can't change your own role or deactivate yourself.")
     if body.role:
-        if body.role == "owner" and ctx.role not in ("owner", "super_admin"):
-            raise AppError(403, "forbidden", "Only an owner can make someone an owner.")
+        if body.role == "owner" and current_role != "owner":
+            raise AppError(403, "forbidden", "The restaurant owner role is assigned during setup.")
         s.role_id = _role(db, body.role).id
     if body.is_active is not None:
         s.is_active = body.is_active
@@ -234,12 +259,45 @@ def patch_staff(staff_id: uuid.UUID, body: StaffPatchIn, ctx: StaffCtx = Depends
     return {"status": "updated"}
 
 
+@router.delete("/staff/{staff_id}", status_code=204)
+def delete_staff(staff_id: uuid.UUID, ctx: StaffCtx = Depends(tenant_staff(*OWNER)), db: Session = Depends(get_db)):
+    staff = _own(db, RestaurantStaff, staff_id, ctx)
+    role = db.scalar(select(Role.name).where(Role.id == staff.role_id))
+    if role == "owner":
+        raise AppError(403, "owner_protected", "The restaurant owner account cannot be deleted here.")
+    if staff.user_id == ctx.user.id:
+        raise AppError(400, "self_delete", "You can't delete your own account.")
+
+    user = db.get(User, staff.user_id)
+    other_membership = db.scalar(
+        select(RestaurantStaff.id).where(
+            RestaurantStaff.user_id == staff.user_id,
+            RestaurantStaff.id != staff.id,
+            RestaurantStaff.is_active.is_(True),
+        )
+    )
+    platform_role = db.scalar(
+        select(Role.name).join(UserRole, UserRole.role_id == Role.id)
+        .where(UserRole.user_id == staff.user_id, Role.name == "super_admin")
+    )
+    events.audit(
+        db, "staff.deleted", restaurant_id=ctx.restaurant_id, actor_type="staff",
+        actor_id=ctx.user.id, entity="restaurant_staff", entity_id=staff.id,
+        meta={"role": role},
+    )
+    db.delete(staff)
+    if not other_membership and not platform_role:
+        user.is_active = False
+        user.deleted_at = utcnow()
+    db.commit()
+
+
 # ---------- settings & wifi ----------
 def _settings_out(s: RestaurantSettings): return {"tax_percent": str(s.tax_percent), "service_charge_percent": str(s.service_charge_percent), "discount_percent": str(s.discount_percent), "session_code_length": s.session_code_length, "session_code_ttl_minutes": s.session_code_ttl_minutes, "session_idle_expiry_hours": s.session_idle_expiry_hours}
 
 
 @router.get("/settings")
-def get_settings_(ctx: StaffCtx = Depends(tenant_staff(*MGR, "waiter", "kitchen")), db: Session = Depends(get_db)):
+def get_settings_(ctx: StaffCtx = Depends(tenant_staff(*OWNER)), db: Session = Depends(get_db)):
     r = db.get(Restaurant, ctx.restaurant_id)
     w = db.scalar(select(RestaurantWifiSettings).where(RestaurantWifiSettings.restaurant_id == ctx.restaurant_id))
     return {"restaurant": {"id": str(r.id), "name": r.name, "slug": r.slug, "tagline": r.tagline, "logo_url": r.logo_url, "cover_url": r.cover_url, "address": r.address},
@@ -248,7 +306,7 @@ def get_settings_(ctx: StaffCtx = Depends(tenant_staff(*MGR, "waiter", "kitchen"
 
 
 @router.put("/settings")
-def put_settings(body: SettingsIn, ctx: StaffCtx = Depends(tenant_staff(*MGR)), db: Session = Depends(get_db)):
+def put_settings(body: SettingsIn, ctx: StaffCtx = Depends(tenant_staff(*OWNER)), db: Session = Depends(get_db)):
     s = get_settings_row(db, ctx.restaurant_id)
     for k, v in body.model_dump(exclude_none=True).items():
         setattr(s, k, v)
@@ -258,7 +316,7 @@ def put_settings(body: SettingsIn, ctx: StaffCtx = Depends(tenant_staff(*MGR)), 
 
 
 @router.put("/restaurant")
-def put_restaurant(body: RestaurantPatchIn, ctx: StaffCtx = Depends(tenant_staff(*MGR)), db: Session = Depends(get_db)):
+def put_restaurant(body: RestaurantPatchIn, ctx: StaffCtx = Depends(tenant_staff(*OWNER)), db: Session = Depends(get_db)):
     r = db.get(Restaurant, ctx.restaurant_id)
     for k, v in body.model_dump(exclude_none=True, exclude={"is_active"}).items():
         setattr(r, k, v)
@@ -267,7 +325,7 @@ def put_restaurant(body: RestaurantPatchIn, ctx: StaffCtx = Depends(tenant_staff
 
 
 @router.put("/wifi")
-def put_wifi(body: WifiIn, ctx: StaffCtx = Depends(tenant_staff(*MGR)), db: Session = Depends(get_db)):
+def put_wifi(body: WifiIn, ctx: StaffCtx = Depends(tenant_staff(*OWNER)), db: Session = Depends(get_db)):
     w = db.scalar(select(RestaurantWifiSettings).where(RestaurantWifiSettings.restaurant_id == ctx.restaurant_id))
     if not w:
         w = RestaurantWifiSettings(restaurant_id=ctx.restaurant_id, ssid=body.ssid)

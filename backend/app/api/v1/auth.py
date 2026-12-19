@@ -37,6 +37,12 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
         events.audit(db, "auth.login_failed", actor_type="staff", meta={"email": body.email.lower()}, ip=ip)
         db.commit()
         raise AppError(401, "invalid_credentials", "Email or password is incorrect.")
+    is_super_admin = db.scalar(
+        select(Role.name).join(UserRole, UserRole.role_id == Role.id)
+        .where(UserRole.user_id == user.id, Role.name == "super_admin")
+    )
+    if is_super_admin:
+        raise AppError(403, "owner_account_required", "Sign in with the restaurant Owner account.")
     user.last_login_at = datetime.now(timezone.utc)
     events.audit(db, "auth.login", actor_type="staff", actor_id=user.id, ip=ip)
     db.commit()
@@ -55,6 +61,11 @@ def refresh(body: RefreshIn, db: Session = Depends(get_db)):
     user = db.get(User, uuid.UUID(c["sub"]))
     if not user or not user.is_active:
         raise AppError(401, "invalid_token", "Account is disabled.")
+    if db.scalar(
+        select(Role.name).join(UserRole, UserRole.role_id == Role.id)
+        .where(UserRole.user_id == user.id, Role.name == "super_admin")
+    ):
+        raise AppError(401, "owner_account_required", "Sign in with the restaurant Owner account.")
     store.set(f"revoked:{c['jti']}", "1", 7 * 86400)  # rotate: old refresh token is single-use
     access, new_refresh = create_staff_tokens(user.id)
     return {"access_token": access, "refresh_token": new_refresh, "token_type": "bearer"}

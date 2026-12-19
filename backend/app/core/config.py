@@ -1,8 +1,9 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy.engine import URL
+from sqlalchemy.engine import URL, make_url
 
 ROOT_ENV = Path(__file__).resolve().parents[3] / ".env"
 
@@ -11,7 +12,10 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=str(ROOT_ENV), extra="ignore")
 
     app_env: str = "development"
-    database_url_override: str | None = None  # e.g. sqlite for tests
+    database_url_override: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("DATABASE_URL_OVERRIDE", "DATABASE_URL"),
+    )
     postgres_user: str = "restaurant_admin"
     postgres_password: str = ""
     postgres_db: str = "restaurant_platform"
@@ -43,7 +47,10 @@ class Settings(BaseSettings):
     @property
     def database_url(self) -> str | URL:
         if self.database_url_override:
-            return self.database_url_override
+            url = make_url(self.database_url_override)
+            if url.drivername in ("postgres", "postgresql"):
+                return url.set(drivername="postgresql+psycopg")
+            return url
         # URL.create escapes special characters in the password safely.
         return URL.create(
             "postgresql+psycopg",

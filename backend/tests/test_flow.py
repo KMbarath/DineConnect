@@ -2,11 +2,14 @@ import hashlib
 import hmac
 import json
 import threading
+import uuid
 from decimal import Decimal
 
 from sqlalchemy import select
 
-from app.models import SessionAccessCode, TableSession
+from app.core.security import create_staff_tokens, hash_password
+from app.models import Restaurant, RestaurantStaff, RestaurantTable, Role, User
+from app.models import SessionAccessCode, TableQRCode, TableSession
 from tests.conftest import SLUG, join, login, open_table
 
 API = "/api/v1"
@@ -26,6 +29,20 @@ def test_bad_login_rejected(client):
     assert client.post(f"{API}/auth/login", json={"email": "waiter@grandkitchen.demo", "password": "nope"}).status_code == 401
 
 
+def test_super_admin_cannot_sign_in_or_use_existing_tokens(client, db):
+    response = client.post(f"{API}/auth/login", json={
+        "email": "admin@platform.demo",
+        "password": "Admin@12345",
+    })
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "owner_account_required"
+
+    admin = db.scalar(select(User).where(User.email == "admin@platform.demo"))
+    access, refresh = create_staff_tokens(admin.id)
+    assert client.get(f"{API}/auth/me", headers={"Authorization": f"Bearer {access}"}).status_code == 403
+    assert client.post(f"{API}/auth/refresh", json={"refresh_token": refresh}).status_code == 401
+
+
 def test_role_permissions(client, kitchen, waiter, manager, owner, table_ids):
     # kitchen cannot approve sessions or edit menu; waiter cannot edit menu or access analytics
     t = table_ids[1]
@@ -33,11 +50,83 @@ def test_role_permissions(client, kitchen, waiter, manager, owner, table_ids):
     assert client.post(f"{API}/manage/categories", json={"name": "X"}, headers=waiter).status_code == 403
     assert client.get(f"{API}/analytics/overview", headers=waiter).status_code == 403
     assert client.get(f"{API}/staff/billing", headers=manager).status_code == 200
+    assert client.post(f"{API}/manage/categories", json={"name": "Manager edit"}, headers=manager).status_code == 403
+    assert client.get(f"{API}/analytics/overview", headers=manager).status_code == 403
+    assert client.get(f"{API}/staff/payments", headers=manager).status_code == 403
     assert client.post(f"{API}/manage/staff", json={
         "email": "cashier-role@example.test", "full_name": "Invalid Role",
         "password": "Temporary@123", "role": "cashier",
     }, headers=owner).status_code == 422
+    assert client.post(f"{API}/manage/staff", json={
+        "email": "second-owner@example.com", "full_name": "Second Owner",
+        "password": "Temporary@123", "role": "owner",
+    }, headers=owner).status_code == 403
     assert client.get(f"{API}/staff/floor").status_code == 401
+
+
+def test_manager_cannot_create_or_modify_owner_accounts(client, manager, owner):
+    assert client.post(f"{API}/manage/staff", json={
+        "email": "new-owner@example.com", "full_name": "New Owner",
+        "password": "Temporary@123", "role": "owner",
+    }, headers=manager).status_code == 403
+
+    assert client.get(f"{API}/manage/staff", headers=manager).status_code == 403
+    staff = client.get(f"{API}/manage/staff", headers=owner).json()["data"]
+    owner_membership = next(row for row in staff if row["role"] == "owner")
+    assert client.delete(f"{API}/manage/staff/{owner_membership['id']}", headers=manager).status_code == 403
+    for update in (
+        {"role": "manager"},
+        {"is_active": False},
+        {"password": "Changed@12345"},
+    ):
+        response = client.patch(
+            f"{API}/manage/staff/{owner_membership['id']}",
+            json=update,
+            headers=manager,
+        )
+        assert response.status_code == 403
+
+    assert client.get(f"{API}/auth/me", headers=owner).status_code == 200
+
+
+def test_owner_deletion_revokes_staff_access_and_allows_account_recreation(client, owner, db):
+    email = "delete-test-waiter@example.com"
+    created = client.post(f"{API}/manage/staff", headers=owner, json={
+        "email": email,
+        "full_name": "Deletion Test Waiter",
+        "password": "Temporary@123",
+        "role": "waiter",
+    })
+    assert created.status_code == 201
+    waiter = login(client, email, "Temporary@123")
+
+    staff = client.get(f"{API}/manage/staff", headers=owner).json()["data"]
+    waiter_membership = next(row for row in staff if row["email"] == email)
+    owner_membership = next(row for row in staff if row["role"] == "owner")
+
+    assert client.delete(f"{API}/manage/staff/{owner_membership['id']}", headers=owner).status_code == 403
+    assert client.delete(f"{API}/manage/staff/{waiter_membership['id']}", headers=owner).status_code == 204
+    assert client.get(f"{API}/auth/me", headers=waiter).status_code == 401
+    assert client.post(f"{API}/auth/login", json={
+        "email": email,
+        "password": "Temporary@123",
+    }).status_code == 401
+
+    deleted_user = db.scalar(select(User).where(User.email == email))
+    assert deleted_user is not None and not deleted_user.is_active and deleted_user.deleted_at is not None
+    assert all(row["email"] != email for row in client.get(f"{API}/manage/staff", headers=owner).json()["data"])
+
+    recreated = client.post(f"{API}/manage/staff", headers=owner, json={
+        "email": email,
+        "full_name": "Wendy Waiter",
+        "password": "Temporary@123",
+        "role": "waiter",
+    })
+    assert recreated.status_code == 201
+    assert client.post(f"{API}/auth/login", json={
+        "email": email,
+        "password": "Temporary@123",
+    }).status_code == 200
 
 
 def test_refresh_token_single_use(client):
@@ -47,10 +136,14 @@ def test_refresh_token_single_use(client):
 
 
 # ---------- tenant isolation ----------
-def test_tenant_isolation(client, owner, table_ids):
-    sa = login(client, "admin@platform.demo", "Admin@12345")
-    r = client.post(f"{API}/platform/restaurants", headers=sa, json={"name": "Other Cafe", "slug": "other-cafe", "owner_email": "o@othercafe.demo", "owner_name": "O", "owner_password": "Other@12345"})
-    assert r.status_code == 201, r.text
+def test_tenant_isolation(client, owner, table_ids, db):
+    restaurant = Restaurant(name="Other Cafe", slug="other-cafe")
+    user = User(email="o@othercafe.demo", full_name="O", password_hash=hash_password("Other@12345"))
+    owner_role = db.scalar(select(Role).where(Role.name == "owner"))
+    db.add_all([restaurant, user])
+    db.flush()
+    db.add(RestaurantStaff(restaurant_id=restaurant.id, user_id=user.id, role_id=owner_role.id))
+    db.commit()
     other = login(client, "o@othercafe.demo", "Other@12345")
     assert client.get(f"{API}/manage/tables", headers=other).json()["data"] == []
     # other tenant's owner can't touch our table or approve for it
@@ -99,7 +192,112 @@ def test_pending_session_cannot_order(client, table_ids, dishes):
     h = {"Authorization": f"Bearer {r.json()['token']}"}
     sid = r.json()["session_id"]
     assert add(client, h, sid, dishes["Veg Burger"]).status_code == 403
-    assert client.post(f"{API}/tables/{t}/activation-request", json={}).status_code == 409  # already pending
+    second = client.post(f"{API}/tables/{t}/activation-request", json={"display_name": "Second Party"})
+    assert second.status_code == 201 and second.json()["session_id"] != sid
+    assert client.post(f"{API}/tables/{t}/activation-request", json={"display_name": "Third Party"}).status_code == 409
+
+
+def test_deleted_table_number_can_be_restored_with_a_fresh_qr(client, owner, db):
+    create = client.post(f"{API}/manage/tables", headers=owner, json={"number": 97, "capacity": 3})
+    assert create.status_code == 201
+    table_id = uuid.UUID(create.json()["id"])
+    old_qr = db.scalar(select(TableQRCode).where(TableQRCode.table_id == table_id, TableQRCode.is_active.is_(True)))
+    assert old_qr is not None
+    old_token = old_qr.token
+    assert client.post(f"{API}/manage/tables", headers=owner, json={"number": 97, "capacity": 3}).status_code == 409
+
+    assert client.delete(f"{API}/manage/tables/{table_id}", headers=owner).status_code == 204
+    db.refresh(old_qr)
+    assert db.get(TableQRCode, old_qr.id).is_active is False
+    restored = client.post(f"{API}/manage/tables", headers=owner, json={"number": 97, "capacity": 2})
+    assert restored.status_code == 201
+    assert restored.json()["id"] == str(table_id) and restored.json()["capacity"] == 2
+    active_qrs = db.scalars(select(TableQRCode).where(TableQRCode.table_id == table_id, TableQRCode.is_active.is_(True))).all()
+    assert len(active_qrs) == 1 and active_qrs[0].id != old_qr.id
+    assert client.get(f"{API}/tables/{table_id}", params={"q": old_token}).status_code == 404
+    assert client.get(f"{API}/tables/{table_id}", params={"q": active_qrs[0].token}).status_code == 200
+
+
+def test_table_capacity_counts_all_guests_and_frees_seats_after_payment(client, waiter, kitchen, manager, dishes, db, table_ids):
+    source_table = db.get(RestaurantTable, uuid.UUID(table_ids[1]))
+    table = RestaurantTable(restaurant_id=source_table.restaurant_id, number=99, capacity=2)
+    db.add(table)
+    db.commit()
+    table_id = str(table.id)
+
+    sid, host, code = open_table(client, waiter, table_id, "First guest")
+    guest = join(client, table_id, code, "Second guest")
+    assert client.post(f"{API}/sessions/join", json={
+        "table_id": table_id,
+        "code": code,
+        "display_name": "Third guest",
+    }).status_code == 409
+    assert client.post(f"{API}/tables/{table_id}/activation-request", json={"display_name": "Another party"}).status_code == 409
+
+    add(client, host, sid, dishes["Veg Burger"])
+    order_id = client.post(f"{API}/sessions/{sid}/orders", json={}, headers=host).json()["id"]
+    for who, status in ((kitchen, "accepted"), (kitchen, "preparing"), (kitchen, "ready"), (waiter, "served")):
+        assert client.patch(f"{API}/orders/{order_id}/status", json={"status": status}, headers=who).status_code == 200
+    assert client.post(f"{API}/sessions/{sid}/bill", headers=host).status_code == 200
+    assert client.post(f"{API}/staff/billing/{sid}/record-payment", json={"method": "cash"}, headers=manager).status_code == 200
+    assert client.get(f"{API}/sessions/{sid}", headers=host).status_code == 410
+    assert client.get(f"{API}/sessions/{sid}", headers=guest).status_code == 410
+    assert client.post(f"{API}/tables/{table_id}/activation-request", json={"display_name": "Next guest"}).status_code == 201
+
+
+def test_two_parties_at_same_table_have_private_sessions_and_bills(client, waiter, table_ids, dishes):
+    table_id = table_ids[5]
+    parties = []
+    for name in ("Asha", "Maya"):
+        response = client.post(f"{API}/tables/{table_id}/activation-request", json={"display_name": name})
+        assert response.status_code == 201
+        parties.append(response.json())
+
+    session_ids = [party["session_id"] for party in parties]
+    assert session_ids[0] != session_ids[1]
+    floor = client.get(f"{API}/staff/floor", headers=waiter).json()
+    table = next(row for row in floor["data"] if row["id"] == str(table_id))
+    assert table["session_count"] == 2
+    assert {request["host_name"] for request in floor["pending_requests"]} == {"Asha", "Maya"}
+    sessions = client.get(f"{API}/staff/sessions", headers=waiter).json()["data"]
+    assert {row["host_name"] for row in sessions if row["table_id"] == str(table_id)} == {"Asha", "Maya"}
+    assert len(client.get(f"{API}/staff/tables/{table_id}", headers=waiter).json()["sessions"]) == 2
+    assert client.post(
+        f"{API}/tables/{table_id}/approve-session", json={"approve": True}, headers=waiter
+    ).status_code == 409
+
+    hosts = [{"Authorization": f"Bearer {party['token']}"} for party in parties]
+    codes = []
+    for session_id in session_ids:
+        response = client.post(
+            f"{API}/tables/{table_id}/approve-session",
+            json={"approve": True, "session_id": session_id},
+            headers=waiter,
+        )
+        assert response.status_code == 200
+        codes.append(response.json()["code"])
+
+    guest_a = join(client, table_id, codes[0], "Asha's guest")
+    guest_b = join(client, table_id, codes[1], "Maya's guest")
+    session_a = client.get(f"{API}/sessions/{session_ids[0]}", headers=hosts[0]).json()
+    session_b = client.get(f"{API}/sessions/{session_ids[1]}", headers=hosts[1]).json()
+    assert {guest["name"] for guest in session_a["guests"]} == {"Asha", "Asha's guest"}
+    assert {guest["name"] for guest in session_b["guests"]} == {"Maya", "Maya's guest"}
+
+    assert add(client, hosts[0], session_ids[0], dishes["Veg Burger"]).status_code == 201
+    assert add(client, hosts[1], session_ids[1], dishes["Paneer Tikka"]).status_code == 201
+    carts = [client.get(f"{API}/sessions/{session_id}/cart", headers=host).json() for session_id, host in zip(session_ids, hosts)]
+    assert [item["name"] for item in carts[0]["items"]] == ["Veg Burger"]
+    assert [item["name"] for item in carts[1]["items"]] == ["Paneer Tikka"]
+    for session_id, host in zip(session_ids, hosts):
+        assert client.post(f"{API}/sessions/{session_id}/orders", json={}, headers=host).status_code == 201
+    bills = [
+        client.post(f"{API}/sessions/{session_id}/bill", headers=host).json()
+        for session_id, host in zip(session_ids, hosts)
+    ]
+    assert bills[0]["id"] != bills[1]["id"]
+    assert [item["name"] for item in bills[0]["items"]] == ["Veg Burger"]
+    assert [item["name"] for item in bills[1]["items"]] == ["Paneer Tikka"]
 
 
 def test_reject_activation(client, waiter, table_ids):
@@ -160,8 +358,12 @@ def table_with_guests(client, waiter, n):
     return sid, host, join(client, n, code, "B"), join(client, n, code, "C")
 
 
-def test_shared_cart_and_order_pricing(client, waiter, kitchen, table_ids, dishes):
-    sid, a, b, c = table_with_guests(client, waiter, table_ids[1])
+def test_shared_cart_and_order_pricing(client, waiter, kitchen, table_ids, dishes, db):
+    source_table = db.get(RestaurantTable, uuid.UUID(table_ids[1]))
+    table = RestaurantTable(restaurant_id=source_table.restaurant_id, number=98, capacity=3)
+    db.add(table)
+    db.commit()
+    sid, a, b, c = table_with_guests(client, waiter, str(table.id))
     add(client, a, sid, dishes["Veg Burger"], 2)
     add(client, b, sid, dishes["French Fries"], 1)
     add(client, c, sid, dishes["Cold Coffee"], 2)
@@ -173,11 +375,11 @@ def test_shared_cart_and_order_pricing(client, waiter, kitchen, table_ids, dishe
     assert (cart["subtotal"], cart["service_charge"], cart["tax"], cart["total"]) == ("800.00", "40.00", "42.00", "882.00")
     assert {i["added_by"] for i in cart["items"]} == {"Host", "B", "C"}
     r = client.post(f"{API}/sessions/{sid}/orders", json={}, headers=b, )
-    assert r.status_code == 201 and r.json()["order_number"] == "T01-001" and r.json()["total"] == "882.00"
+    assert r.status_code == 201 and r.json()["order_number"] == "T98-001" and r.json()["total"] == "882.00"
     assert client.get(f"{API}/sessions/{sid}/cart", headers=a).json()["items"] == []
     # kitchen sees it
     active = client.get(f"{API}/staff/orders?active_only=true", headers=kitchen).json()["data"]
-    assert any(o["order_number"] == "T01-001" for o in active)
+    assert any(o["order_number"] == "T98-001" for o in active)
 
 
 def test_same_line_merges_and_quantity_delta(client, waiter, table_ids, dishes):
@@ -243,13 +445,19 @@ def test_stock_tracking(client, waiter, owner, table_ids, dishes):
     client.patch(f"{API}/manage/items/{dishes['Crispy Corn']['id']}/availability", json={"stock_quantity": None, "is_available": True}, headers=owner)
 
 
-def test_order_status_workflow_and_roles(client, waiter, kitchen, table_ids, dishes):
+def test_order_status_workflow_and_roles(client, waiter, kitchen, manager, owner, table_ids, dishes):
     sid, host, _ = open_table(client, waiter, table_ids[8])
     add(client, host, sid, dishes["Veg Burger"])
     oid = client.post(f"{API}/sessions/{sid}/orders", json={}, headers=host).json()["id"]
     st = lambda h, s: client.patch(f"{API}/orders/{oid}/status", json={"status": s}, headers=h)  # noqa: E731
     assert st(kitchen, "ready").status_code == 409         # can't skip steps
     assert st(waiter, "preparing").status_code == 403      # waiter cannot move orders into kitchen stages
+    assert st(manager, "accepted").status_code == 403      # manager can observe but not advance order stages
+    assert st(owner, "accepted").status_code == 403        # owner observes; staff advance order stages
+    assert client.patch(f"{API}/orders/{oid}/assign", headers=manager).status_code == 403
+    assert client.patch(f"{API}/orders/{oid}/assign", headers=owner).status_code == 403
+    assert client.get(f"{API}/staff/orders?active_only=true", headers=owner).status_code == 200
+    assert client.patch(f"{API}/orders/{oid}/assign", headers=kitchen).status_code == 200
     r = st(kitchen, "accepted")
     assert r.status_code == 200 and r.json()["estimated_ready_at"]
     assert st(kitchen, "served").status_code == 403         # kitchen can't mark served
@@ -305,7 +513,7 @@ def test_bill_requires_orders_and_notifies(client, waiter, table_ids):
     assert client.post(f"{API}/sessions/{sid}/bill", headers=host).status_code == 400
 
 
-def test_full_payment_flow_closes_session(client, waiter, kitchen, table_ids, dishes, monkeypatch):
+def test_full_payment_flow_closes_session(client, waiter, kitchen, owner, table_ids, dishes, monkeypatch):
     fake_rzp(monkeypatch)
     sid, host = served_table(client, waiter, kitchen, table_ids[2], dishes)
     bill = client.post(f"{API}/sessions/{sid}/bill", headers=host).json()
@@ -322,6 +530,14 @@ def test_full_payment_flow_closes_session(client, waiter, kitchen, table_ids, di
     assert ok.status_code == 200 and ok.json()["status"] == "captured"
     # verify twice is harmless
     assert client.post(f"{API}/payments/verify", json={"razorpay_order_id": po["razorpay_order_id"], "razorpay_payment_id": "pay_1", "razorpay_signature": good}, headers=host).status_code in (200, 410)
+    detail = client.get(f"{API}/payments/{po['payment_id']}", headers=owner)
+    assert detail.status_code == 200
+    bill_history = detail.json()["bill"]
+    assert bill_history["table_number"] == 2 and bill_history["status"] == "paid"
+    assert bill_history["items"][0]["name"] == "Veg Burger" and bill_history["receipt_number"]
+    payment_history = client.get(f"{API}/staff/payments", headers=owner).json()["data"]
+    listed_payment = next(payment for payment in payment_history if payment["id"] == po["payment_id"])
+    assert listed_payment["table_number"] == bill_history["table_number"]
 
 
 def test_session_closed_after_payment_and_code_dead(client, waiter, kitchen, table_ids, dishes, monkeypatch, db):

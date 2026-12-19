@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.models import (Bill, CartItem, MenuItem, Order, OrderItem, OrderStatusHistory, RestaurantTable,
-                        TableSession)
+                        SessionGuest, TableSession)
 from app.models.base import utcnow
 from app.services import cart as cart_svc
 from app.services import events
@@ -26,8 +26,6 @@ ACTIVE = ("new", "accepted", "preparing", "ready")
 ROLE_TARGETS = {
     "kitchen": {"accepted", "preparing", "ready"},
     "waiter": {"accepted", "served", "cancelled"},
-    "manager": {"accepted", "preparing", "ready", "served", "cancelled"},
-    "owner": {"accepted", "preparing", "ready", "served", "cancelled"},
     "super_admin": {"accepted", "preparing", "ready", "served", "cancelled"},
 }
 
@@ -35,9 +33,12 @@ ROLE_TARGETS = {
 def order_view(db: Session, o: Order) -> dict:
     items = db.scalars(select(OrderItem).where(OrderItem.order_id == o.id).order_by(OrderItem.created_at)).all()
     table = db.get(RestaurantTable, o.table_id)
+    sess = db.get(TableSession, o.session_id)
+    host = db.get(SessionGuest, sess.host_guest_id) if sess and sess.host_guest_id else None
     return {
         "id": str(o.id), "order_number": o.order_number, "table_id": str(o.table_id), "table_number": table.number if table else None,
-        "session_id": str(o.session_id), "status": o.status, "subtotal": str(o.subtotal), "tax": str(o.tax_amount),
+        "session_id": str(o.session_id), "host_name": host.display_name if host else "Guest",
+        "status": o.status, "subtotal": str(o.subtotal), "tax": str(o.tax_amount),
         "service_charge": str(o.service_charge), "discount": str(o.discount_amount), "total": str(o.total),
         "placed_at": o.created_at.isoformat(), "accepted_at": o.accepted_at.isoformat() if o.accepted_at else None,
         "estimated_ready_at": o.estimated_ready_at.isoformat() if o.estimated_ready_at else None,

@@ -26,12 +26,12 @@ export function OrderActions({ o }: { o: any }) {
   const qc = useQueryClient();
   const role = me.is_super_admin ? "owner" : me.role;
   const next = (NEXT[o.status] || []).filter((n) => n.roles.includes(role));
-  const canCancel = CANCELLABLE.includes(o.status) && ["owner", "manager", "waiter"].includes(role);
+  const canCancel = CANCELLABLE.includes(o.status) && role === "waiter";
   return (
     <div className="flex flex-wrap gap-2">
       {next.map((n) => <Button key={n.to} size="sm" loading={act.isPending && act.variables?.id === o.id} onClick={() => act.mutate({ id: o.id, status: n.to })}>{n.label}</Button>)}
       {canCancel && <Button size="sm" variant="outline" onClick={() => { const reason = window.prompt("Reason for cancelling (shown to the table)?"); if (reason !== null) act.mutate({ id: o.id, status: "cancelled", reason }); }}>Cancel</Button>}
-      {["owner", "manager", "waiter"].includes(role) && !o.assigned_to_user_id && !["served", "cancelled"].includes(o.status) && <Button size="sm" variant="ghost" onClick={async () => { try { await api(`/orders/${o.id}/assign`, { method: "PATCH" }); qc.invalidateQueries({ queryKey: ["orders"] }); toast("Assigned to you", "success"); } catch (e: any) { toast(e.message, "error"); } }}>Take it</Button>}
+      {["waiter", "kitchen"].includes(role) && !o.assigned_to_user_id && !["served", "cancelled"].includes(o.status) && <Button size="sm" variant="ghost" onClick={async () => { try { await api(`/orders/${o.id}/assign`, { method: "PATCH" }); qc.invalidateQueries({ queryKey: ["orders"] }); toast("Assigned to you", "success"); } catch (e: any) { toast(e.message, "error"); } }}>Take it</Button>}
     </div>
   );
 }
@@ -39,7 +39,7 @@ export function OrderActions({ o }: { o: any }) {
 export function OrderCard({ o, compact }: { o: any; compact?: boolean }) {
   return (
     <Card className={cn("space-y-3 p-4", o.status === "new" && "border-[#24527A] ring-2 ring-[#24527A]/20")}>
-      <div className="flex items-center justify-between"><div><p className="font-display text-xl leading-none">#{o.order_number}</p><p className="mt-1 text-sm text-muted">Table {String(o.table_number).padStart(2, "0")}</p></div><div className="text-right"><StatusBadge s={o.status} /><p className="mt-1 flex items-center justify-end gap-1 text-xs text-muted"><Clock size={12} />{timeAgo(o.placed_at)}</p></div></div>
+      <div className="flex items-center justify-between"><div><p className="font-display text-xl leading-none">#{o.order_number}</p><p className="mt-1 text-sm text-muted">Table {String(o.table_number).padStart(2, "0")} · {o.host_name}'s party</p></div><div className="text-right"><StatusBadge s={o.status} /><p className="mt-1 flex items-center justify-end gap-1 text-xs text-muted"><Clock size={12} />{timeAgo(o.placed_at)}</p></div></div>
       <ul className="space-y-1.5 text-[15px]">{o.items.map((i: any) => <li key={i.id}><b>{i.quantity}×</b> {i.name}{i.variant_name && ` (${i.variant_name})`}{i.addons?.length > 0 && <span className="text-sm text-muted"> + {i.addons.map((a: any) => a.name).join(", ")}</span>}{i.instructions && <p className="ml-5 rounded bg-[#F6E7C6] px-2 py-0.5 text-sm">⚠ {i.instructions}</p>}</li>)}</ul>
       {o.estimated_ready_at && ["accepted", "preparing"].includes(o.status) && <p className="text-xs text-muted">Target ready {new Date(o.estimated_ready_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</p>}
       {!compact && <p className="text-sm text-muted">Total {money(o.total)}</p>}

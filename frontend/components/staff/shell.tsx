@@ -2,70 +2,177 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { BarChart3, Bell, BookOpen, ChefHat, ClipboardList, CreditCard, HandPlatter, LayoutGrid, LogOut, Menu, Package, Settings, Table2, Tags, Users, Volume2, VolumeX, Building2, Receipt, X } from "lucide-react";
+import { BarChart3, Bell, BookOpen, ChefHat, ClipboardList, CreditCard, HandPlatter, LayoutGrid, LogOut, Menu, Package, Receipt, Settings, Table2, Tags, Users, Volume2, VolumeX, X, type LucideIcon } from "lucide-react";
 import { StaffProvider, useStaff } from "@/lib/staff";
 import { cn, timeAgo } from "@/lib/utils";
 
-type Item = { href: string; label: string; icon: any; roles?: string[] };
-export const STAFF_NAV: Item[] = [
-  { href: "/staff/dashboard", label: "Floor", icon: LayoutGrid }, { href: "/staff/kitchen", label: "Kitchen", icon: ChefHat, roles: ["owner", "manager", "kitchen"] },
-  { href: "/staff/orders", label: "Orders", icon: ClipboardList }, { href: "/staff/sessions", label: "Sessions", icon: Users, roles: ["owner", "manager", "waiter"] },
-  { href: "/staff/service-requests", label: "Requests", icon: HandPlatter, roles: ["owner", "manager", "waiter"] }, { href: "/staff/billing", label: "Billing", icon: Receipt, roles: ["owner", "manager", "waiter"] },
-  { href: "/staff/tables", label: "Tables & QR", icon: Table2, roles: ["owner", "manager", "waiter"] }, { href: "/staff/menu", label: "Menu", icon: BookOpen, roles: ["owner", "manager", "waiter", "kitchen"] },
-  { href: "/staff/categories", label: "Categories", icon: Tags, roles: ["owner", "manager"] }, { href: "/staff/inventory", label: "Inventory", icon: Package, roles: ["owner", "manager", "kitchen"] },
-  { href: "/staff/analytics", label: "Analytics", icon: BarChart3, roles: ["owner", "manager"] }, { href: "/staff/settings", label: "Settings", icon: Settings, roles: ["owner", "manager"] },
-];
-export const ADMIN_NAV: Item[] = [
-  { href: "/admin/dashboard", label: "Overview", icon: LayoutGrid, roles: ["owner", "manager"] }, { href: "/admin/restaurants", label: "Restaurants", icon: Building2, roles: ["super_admin"] },
-  { href: "/admin/staff", label: "Staff", icon: Users, roles: ["owner", "manager"] }, { href: "/admin/tables", label: "Tables", icon: Table2, roles: ["owner", "manager"] },
-  { href: "/admin/menu", label: "Menu", icon: BookOpen, roles: ["owner", "manager"] }, { href: "/admin/orders", label: "Orders", icon: ClipboardList, roles: ["owner", "manager"] },
-  { href: "/admin/payments", label: "Payments", icon: CreditCard, roles: ["owner", "manager"] }, { href: "/admin/reports", label: "Reports", icon: BarChart3, roles: ["owner", "manager"] },
-  { href: "/admin/settings", label: "Settings", icon: Settings, roles: ["owner", "manager"] },
+type WorkspaceItem = {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  roles?: string[];
+  section: "operations" | "management";
+};
+
+const WORKSPACE_NAV: WorkspaceItem[] = [
+  { href: "/staff/dashboard", label: "Floor", icon: LayoutGrid, section: "operations" },
+  { href: "/staff/orders", label: "Orders", icon: ClipboardList, section: "operations" },
+  { href: "/staff/kitchen", label: "Kitchen", icon: ChefHat, roles: ["owner", "manager", "kitchen"], section: "operations" },
+  { href: "/staff/sessions", label: "Sessions", icon: Users, roles: ["owner", "manager", "waiter"], section: "operations" },
+  { href: "/staff/service-requests", label: "Requests", icon: HandPlatter, roles: ["owner", "manager", "waiter"], section: "operations" },
+  { href: "/staff/billing", label: "Billing", icon: Receipt, roles: ["owner", "manager", "waiter"], section: "operations" },
+  { href: "/staff/menu", label: "Menu", icon: BookOpen, roles: ["owner", "manager", "waiter", "kitchen"], section: "operations" },
+  { href: "/staff/tables", label: "Tables & QR", icon: Table2, roles: ["owner", "manager", "waiter"], section: "operations" },
+  { href: "/staff/inventory", label: "Inventory", icon: Package, roles: ["owner", "manager", "kitchen"], section: "operations" },
+  { href: "/owner/dashboard", label: "Overview", icon: LayoutGrid, roles: ["owner"], section: "management" },
+  { href: "/owner/staff", label: "Staff", icon: Users, roles: ["owner"], section: "management" },
+  { href: "/staff/categories", label: "Categories", icon: Tags, roles: ["owner"], section: "management" },
+  { href: "/staff/analytics", label: "Analytics", icon: BarChart3, roles: ["owner"], section: "management" },
+  { href: "/owner/payments", label: "Payments", icon: CreditCard, roles: ["owner"], section: "management" },
+  { href: "/staff/settings", label: "Settings", icon: Settings, roles: ["owner"], section: "management" },
 ];
 
-function Inner({ nav, title, children }: { nav: Item[]; title: string; children: React.ReactNode }) {
-  const { me, restaurants, activeRestaurantId, selectRestaurant, can, sound, setSound, connected, logout, feed } = useStaff();
-  const path = usePathname();
-  const [open, setOpen] = useState(false);
-  const [bell, setBell] = useState(false);
-  const items = nav.filter((n) => !n.roles || (me.is_super_admin ? true : n.roles.includes(me.role)));
-  const restaurantName = restaurants.find((r) => r.id === activeRestaurantId)?.name || "Platform";
-  const Side = (
-    <nav aria-label={title} className="flex h-full flex-col gap-1 p-3">
-      <div className="mb-3 px-3"><p className="font-display text-lg leading-tight">{restaurantName}</p><p className="text-xs capitalize text-muted">{me.role.replace("_", " ")} · {me.full_name}</p></div>
-      {items.map((n) => <Link key={n.href} href={n.href} onClick={() => setOpen(false)} aria-current={path.startsWith(n.href) ? "page" : undefined} className={cn("flex min-h-11 items-center gap-3 rounded-xl px-3 text-[15px]", path.startsWith(n.href) ? "bg-forest text-white" : "hover:bg-line/50")}><n.icon size={19} />{n.label}</Link>)}
-      <div className="mt-auto space-y-1 border-t border-line pt-3">
-        {title === "Staff" ? me.role !== "waiter" && me.role !== "kitchen" && <Link href="/admin/dashboard" className="flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm text-muted hover:bg-line/50">Owner admin →</Link> : <Link href="/staff/dashboard" className="flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm text-muted hover:bg-line/50">← Staff floor</Link>}
-        <button onClick={logout} className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm text-muted hover:bg-line/50"><LogOut size={18} />Sign out</button>
-      </div>
-    </nav>
-  );
+function NavigationSections({ items, path, onSelect }: { items: WorkspaceItem[]; path: string; onSelect?: () => void }) {
   return (
-    <div className="min-h-screen lg:flex">
-      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 border-r border-line bg-card lg:block">{Side}</aside>
-      {open && <div className="fixed inset-0 z-40 lg:hidden"><div className="absolute inset-0 bg-ink/40" onClick={() => setOpen(false)} /><div className="relative h-full w-72 bg-card">{Side}</div></div>}
-      <div className="min-w-0 flex-1">
-        <header className="sticky top-0 z-30 flex items-center gap-2 border-b border-line bg-paper/95 px-4 py-2 backdrop-blur">
-          <button className="min-h-11 min-w-11 lg:hidden" aria-label="Open menu" onClick={() => setOpen(true)}><Menu /></button>
-          <span className="flex items-center gap-2 text-sm text-muted"><span className={cn("h-2 w-2 rounded-full", connected ? "bg-ok" : "animate-pulse bg-saffron")} />{connected ? "Live" : "Reconnecting…"}</span>
-          <div className="ml-auto flex items-center gap-1">
-            {restaurants.length > 1 && <label className="sr-only" htmlFor="active-restaurant">Active restaurant</label>}
-            {restaurants.length > 1 && <select id="active-restaurant" aria-label="Active restaurant" value={activeRestaurantId || ""} onChange={(e) => selectRestaurant(e.target.value)} className="max-w-48 rounded-xl border border-line bg-card px-3 py-2 text-sm">
-              {restaurants.map((restaurant) => <option key={restaurant.id} value={restaurant.id}>{restaurant.name}</option>)}
-            </select>}
-            <button className="min-h-11 min-w-11 rounded-xl hover:bg-line/50" aria-label={sound ? "Mute alerts" : "Unmute alerts"} aria-pressed={sound} onClick={() => setSound(!sound)}>{sound ? <Volume2 className="mx-auto" size={20} /> : <VolumeX className="mx-auto" size={20} />}</button>
-            <div className="relative"><button className="relative min-h-11 min-w-11 rounded-xl hover:bg-line/50" aria-label="Notifications" onClick={() => setBell(!bell)}><Bell className="mx-auto" size={20} />{feed.length > 0 && <span className="absolute right-2 top-2 h-2.5 w-2.5 rounded-full bg-danger" />}</button>
-              {bell && <div className="absolute right-0 mt-2 max-h-96 w-80 overflow-y-auto rounded-2xl border border-line bg-card p-2 shadow-soft"><div className="flex items-center justify-between px-2 py-1"><b className="text-sm">Recent</b><button onClick={() => setBell(false)} aria-label="Close"><X size={16} /></button></div>
-                {feed.length === 0 ? <p className="p-3 text-sm text-muted">Nothing new yet.</p> : feed.map((f) => <div key={f.id} className="rounded-xl p-2 text-sm hover:bg-paper"><p>{f.title}</p><p className="text-xs text-muted">{f.body ? `${f.body} · ` : ""}{timeAgo(new Date(f.at).toISOString())}</p></div>)}</div>}
-            </div>
-          </div>
-        </header>
-        <main className="p-4 lg:p-6">{children}</main>
-      </div>
+    <div className="space-y-5">
+      {(["operations", "management"] as const).map((section) => {
+        const sectionItems = items.filter((item) => item.section === section);
+        if (!sectionItems.length) return null;
+        return (
+          <section key={section} aria-label={section === "operations" ? "Restaurant operations" : "Restaurant management"}>
+            <h2 className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">{section === "operations" ? "Operations" : "Management"}</h2>
+            <ul className="space-y-1">
+              {sectionItems.map((item) => {
+                const Icon = item.icon;
+                const active = path === item.href || path.startsWith(`${item.href}/`);
+                return (
+                  <li key={item.href}>
+                    <Link href={item.href} onClick={onSelect} aria-current={active ? "page" : undefined} className={cn("flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm transition-colors", active ? "bg-forest text-white" : "text-ink hover:bg-line/50")}>
+                      <Icon size={19} aria-hidden="true" />{item.label}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        );
+      })}
     </div>
   );
 }
 
-export function Shell({ nav, title, children }: { nav: Item[]; title: string; children: React.ReactNode }) {
-  return <StaffProvider><Inner nav={nav} title={title}>{children}</Inner></StaffProvider>;
+function Inner({ children }: { children: React.ReactNode }) {
+  const { me, restaurants, activeRestaurantId, connected, logout, feed, sound, setSound } = useStaff();
+  const path = usePathname();
+  const [moreOpen, setMoreOpen] = useState(false);
+  const workspaceRole = me.role;
+  const items = WORKSPACE_NAV.filter((item) => !item.roles || item.roles.includes(workspaceRole));
+  const restaurantName = restaurants.find((restaurant) => restaurant.id === activeRestaurantId)?.name || me.memberships[0]?.restaurant_name || "Restaurant workspace";
+  const roleLabel = me.role.replace("_", " ");
+  const currentItem = items.find((item) => path === item.href || path.startsWith(`${item.href}/`));
+  const primaryPaths = me.role === "kitchen"
+    ? ["/staff/kitchen", "/staff/orders", "/staff/menu"]
+    : me.role === "waiter"
+      ? ["/staff/dashboard", "/staff/orders", "/staff/service-requests"]
+      : ["/staff/dashboard", "/staff/orders", "/staff/menu"];
+  const primaryItems = primaryPaths.map((href) => items.find((item) => item.href === href)).filter((item): item is WorkspaceItem => Boolean(item));
+  const primaryHrefs = new Set(primaryItems.map((item) => item.href));
+  const moreItems = items.filter((item) => !primaryHrefs.has(item.href));
+
+  return (
+    <div className="min-h-dvh lg:flex">
+      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 border-r border-line bg-card lg:block">
+        <div className="flex h-full flex-col">
+          <div className="border-b border-line px-5 py-5">
+            <p className="font-display text-lg leading-tight">DineConnect</p>
+            <p className="mt-1 truncate text-sm text-muted">{restaurantName}</p>
+            <p className="text-xs capitalize text-muted">{roleLabel} workspace</p>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-3 py-5">
+            <nav aria-label="Workspace pages"><NavigationSections items={items} path={path} /></nav>
+          </div>
+          <div className="border-t border-line p-3">
+            <button onClick={logout} className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm text-muted hover:bg-line/50"><LogOut size={18} />Sign out</button>
+          </div>
+        </div>
+      </aside>
+
+      <div className="min-w-0 flex-1 pb-20 lg:pb-0">
+        <header className="sticky top-0 z-30 flex min-h-14 items-center gap-3 border-b border-line bg-paper/95 px-3 backdrop-blur sm:px-4">
+          <div className="min-w-0">
+            <p className="truncate text-xs text-muted">{restaurantName}</p>
+            <p className="truncate text-sm font-semibold">{currentItem?.label || "Restaurant workspace"}</p>
+          </div>
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            <span className="flex items-center gap-1.5 px-1 text-xs text-muted" title={connected ? "Live" : "Reconnecting"}>
+              <span className={cn("h-2 w-2 rounded-full", connected ? "bg-ok" : "animate-pulse bg-saffron")} />
+              <span className="hidden sm:inline">{connected ? "Live" : "Reconnecting…"}</span>
+            </span>
+            <button className="flex min-h-11 min-w-10 items-center justify-center rounded-xl hover:bg-line/50" aria-label={sound ? "Mute alerts" : "Unmute alerts"} aria-pressed={sound} onClick={() => setSound(!sound)}>{sound ? <Volume2 size={20} /> : <VolumeX size={20} />}</button>
+            <NotificationButton feed={feed} />
+          </div>
+        </header>
+        <main className="min-w-0 p-3 sm:p-4 lg:p-6">{children}</main>
+      </div>
+
+      <nav aria-label="Primary navigation" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-card/95 backdrop-blur pb-safe lg:hidden">
+        <ul className="mx-auto flex max-w-xl">
+          {primaryItems.map((item) => {
+            const Icon = item.icon;
+            const active = path === item.href || path.startsWith(`${item.href}/`);
+            return (
+              <li key={item.href} className="min-w-0 flex-1">
+                <Link href={item.href} aria-current={active ? "page" : undefined} className={cn("flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 text-[11px]", active ? "font-semibold text-forest" : "text-muted")}>
+                  <Icon size={20} aria-hidden="true" /><span className="truncate">{item.label}</span>
+                </Link>
+              </li>
+            );
+          })}
+          <li className="min-w-0 flex-1">
+            <button type="button" aria-expanded={moreOpen} aria-controls="workspace-more-menu" onClick={() => setMoreOpen(true)} className="flex min-h-14 w-full flex-col items-center justify-center gap-0.5 px-1 text-[11px] text-muted">
+              <Menu size={20} aria-hidden="true" /><span>More</span>
+            </button>
+          </li>
+        </ul>
+      </nav>
+
+      {moreOpen && (
+        <div className="fixed inset-0 z-40 lg:hidden">
+          <button type="button" aria-label="Close workspace menu" onClick={() => setMoreOpen(false)} className="absolute inset-0 bg-ink/40" />
+          <section id="workspace-more-menu" role="dialog" aria-modal="true" aria-label="Restaurant workspace navigation" className="absolute inset-x-0 bottom-0 flex max-h-[85dvh] flex-col rounded-t-3xl border-t border-line bg-card pb-safe shadow-soft">
+            <header className="flex items-center justify-between border-b border-line px-5 py-4">
+              <div className="min-w-0">
+                <p className="truncate font-medium">{restaurantName}</p>
+                <p className="text-xs capitalize text-muted">{roleLabel} workspace</p>
+              </div>
+              <button type="button" aria-label="Close workspace menu" onClick={() => setMoreOpen(false)} className="flex min-h-11 min-w-11 items-center justify-center rounded-xl hover:bg-line/50"><X size={20} /></button>
+            </header>
+            <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4">
+              <nav aria-label="More workspace pages"><NavigationSections items={moreItems} path={path} onSelect={() => setMoreOpen(false)} /></nav>
+              <button onClick={logout} className="mt-5 flex min-h-11 w-full items-center gap-3 rounded-xl border-t border-line px-3 pt-3 text-sm text-muted hover:bg-line/50"><LogOut size={18} />Sign out</button>
+            </div>
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function NotificationButton({ feed }: { feed: { id: number; title: string; body?: string; at: number }[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative">
+      <button className="relative flex min-h-11 min-w-10 items-center justify-center rounded-xl hover:bg-line/50" aria-label="Notifications" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Bell size={20} />{feed.length > 0 && <span className="absolute right-2 top-2 h-2.5 w-2.5 rounded-full bg-danger" />}
+      </button>
+      {open && <div className="absolute right-0 z-40 mt-2 max-h-96 w-72 max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-2xl border border-line bg-card p-2 shadow-soft">
+        <div className="flex items-center justify-between px-2 py-1"><b className="text-sm">Recent</b><button onClick={() => setOpen(false)} aria-label="Close notifications"><X size={16} /></button></div>
+        {feed.length === 0 ? <p className="p-3 text-sm text-muted">Nothing new yet.</p> : feed.map((item) => <div key={item.id} className="rounded-xl p-2 text-sm hover:bg-paper"><p>{item.title}</p><p className="text-xs text-muted">{item.body ? `${item.body} · ` : ""}{timeAgo(new Date(item.at).toISOString())}</p></div>)}
+      </div>}
+    </div>
+  );
+}
+
+export function Shell({ children }: { children: React.ReactNode }) {
+  return <StaffProvider><Inner>{children}</Inner></StaffProvider>;
 }

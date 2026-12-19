@@ -17,7 +17,7 @@ from app.database.session import get_db
 from app.models import MenuItem, Order, OrderItem, Payment, Restaurant, RestaurantTable, TableSession
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
-DEP = tenant_staff("owner", "manager")
+DEP = tenant_staff("owner")
 
 
 def _range(db, ctx, start: date | None, end: date | None):

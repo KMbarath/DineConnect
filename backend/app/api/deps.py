@@ -46,14 +46,13 @@ def resolve_staff(db: Session, token: str, restaurant_hint: uuid.UUID | None = N
         select(Role.name).join(UserRole, UserRole.role_id == Role.id)
         .where(UserRole.user_id == user.id, Role.name == "super_admin")
     )
+    if is_super:
+        raise AppError(403, "owner_account_required", "Use the restaurant Owner account.")
     memberships = db.execute(
         select(RestaurantStaff.restaurant_id, Role.name)
         .join(Role, Role.id == RestaurantStaff.role_id)
         .where(RestaurantStaff.user_id == user.id, RestaurantStaff.is_active.is_(True))
     ).all()
-    if is_super:
-        # Super admin may act inside any restaurant when explicitly selected.
-        return StaffCtx(user, restaurant_hint, "super_admin")
     # Tenant comes from the DB membership, never from a client-supplied id alone.
     if not memberships:
         raise AppError(403, "no_restaurant", "Your account is not linked to a restaurant.")

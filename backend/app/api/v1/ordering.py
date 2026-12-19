@@ -12,7 +12,7 @@ from app.core.ephemeral import store
 from app.core.errors import AppError
 from app.database.session import get_db
 from app.models import (Bill, Cart, CartItem, Game, GameRoom, GameScore, Order, Payment, Refund, RestaurantTable,
-                        ServiceRequest, TableSession)
+                        ServiceRequest, SessionGuest, TableSession)
 from app.models.base import utcnow
 from app.schemas.api import (CartAddIn, CartPatchIn, GameActionIn, GameRoomIn, OfflinePaymentIn, OrderIn, RefundIn, ServiceIn,
                              ServicePatchIn, StatusIn, VerifyPaymentIn)
@@ -98,7 +98,7 @@ def get_order(order_id: uuid.UUID, db: Session = Depends(get_db), authorization:
 
 
 @router.patch("/orders/{order_id}/status")
-def set_order_status(order_id: uuid.UUID, body: StatusIn, ctx: StaffCtx = Depends(tenant_staff("owner", "manager", "waiter", "kitchen")), db: Session = Depends(get_db)):
+def set_order_status(order_id: uuid.UUID, body: StatusIn, ctx: StaffCtx = Depends(tenant_staff("waiter", "kitchen")), db: Session = Depends(get_db)):
     o = db.get(Order, order_id)
     if not o or o.restaurant_id != ctx.restaurant_id:
         raise AppError(404, "not_found", "Order not found.")
@@ -107,7 +107,7 @@ def set_order_status(order_id: uuid.UUID, body: StatusIn, ctx: StaffCtx = Depend
 
 
 @router.patch("/orders/{order_id}/assign")
-def assign_order(order_id: uuid.UUID, ctx: StaffCtx = Depends(tenant_staff("owner", "manager", "waiter")), db: Session = Depends(get_db)):
+def assign_order(order_id: uuid.UUID, ctx: StaffCtx = Depends(tenant_staff("waiter", "kitchen")), db: Session = Depends(get_db)):
     o = db.get(Order, order_id)
     if not o or o.restaurant_id != ctx.restaurant_id:
         raise AppError(404, "not_found", "Order not found.")
@@ -134,9 +134,10 @@ def cancel_request(order_id: uuid.UUID, ctx: GuestCtx = Depends(current_guest), 
 LABELS = {"need_waiter": "needs a waiter", "need_water": "needs water", "extra_plates": "needs extra plates", "cutlery": "needs cutlery", "assistance": "needs assistance", "other": "has a request"}
 
 
-def _sr_view(r: ServiceRequest, number=None) -> dict:
+def _sr_view(r: ServiceRequest, number=None, host_name=None) -> dict:
     return {"id": str(r.id), "type": r.type, "note": r.note, "status": r.status, "table_id": str(r.table_id), "table_number": number,
-            "session_id": str(r.session_id), "created_at": r.created_at.isoformat(), "acknowledged_at": r.acknowledged_at.isoformat() if r.acknowledged_at else None}
+            "session_id": str(r.session_id), "host_name": host_name or "Guest",
+            "created_at": r.created_at.isoformat(), "acknowledged_at": r.acknowledged_at.isoformat() if r.acknowledged_at else None}
 
 
 @router.post("/sessions/{session_id}/service-requests", status_code=201)
@@ -151,7 +152,8 @@ def create_service_request(session_id: uuid.UUID, body: ServiceIn, ctx: GuestCtx
     db.add(r)
     db.flush()
     ctx.session.last_activity_at = utcnow()
-    v = _sr_view(r, t.number)
+    host = db.get(SessionGuest, ctx.session.host_guest_id)
+    v = _sr_view(r, t.number, host.display_name if host else None)
     events.staff(db, ctx.restaurant_id, "service_requested", {"request": v}, title=f"Table {t.number:02d} {LABELS[body.type]}.", body=body.note)
     db.commit()
     return v
@@ -159,9 +161,13 @@ def create_service_request(session_id: uuid.UUID, body: ServiceIn, ctx: GuestCtx
 
 @router.get("/staff/service-requests")
 def list_service_requests(status: str | None = None, ctx: StaffCtx = Depends(tenant_staff("owner", "manager", "waiter")), db: Session = Depends(get_db)):
-    stmt = select(ServiceRequest, RestaurantTable.number).join(RestaurantTable, RestaurantTable.id == ServiceRequest.table_id).where(ServiceRequest.restaurant_id == ctx.restaurant_id)
+    stmt = (select(ServiceRequest, RestaurantTable.number, SessionGuest.display_name)
+            .join(RestaurantTable, RestaurantTable.id == ServiceRequest.table_id)
+            .join(TableSession, TableSession.id == ServiceRequest.session_id)
+            .outerjoin(SessionGuest, SessionGuest.id == TableSession.host_guest_id)
+            .where(ServiceRequest.restaurant_id == ctx.restaurant_id))
     stmt = stmt.where(ServiceRequest.status == status) if status else stmt.where(ServiceRequest.status != "resolved")
-    return {"data": [_sr_view(r, n) for r, n in db.execute(stmt.order_by(ServiceRequest.created_at))]}
+    return {"data": [_sr_view(r, n, host_name) for r, n, host_name in db.execute(stmt.order_by(ServiceRequest.created_at))]}
 
 
 @router.patch("/service-requests/{request_id}")
@@ -178,9 +184,12 @@ def patch_service_request(request_id: uuid.UUID, body: ServicePatchIn, ctx: Staf
         if not r.acknowledged_at:
             r.acknowledged_at, r.acknowledged_by_user_id = utcnow(), ctx.user.id
         events.session(db, r.restaurant_id, r.session_id, "service_acknowledged", {"request_id": str(r.id), "resolved": True})
-    events.staff(db, r.restaurant_id, "service_updated", {"request": _sr_view(r, t.number)})
+    sess = db.get(TableSession, r.session_id)
+    host = db.get(SessionGuest, sess.host_guest_id) if sess and sess.host_guest_id else None
+    view = _sr_view(r, t.number, host.display_name if host else None)
+    events.staff(db, r.restaurant_id, "service_updated", {"request": view})
     db.commit()
-    return _sr_view(r, t.number)
+    return view
 
 
 # ---------------- bill & payments ----------------
@@ -247,7 +256,7 @@ def get_payment(payment_id: uuid.UUID, db: Session = Depends(get_db), authorizat
     bill = db.get(Bill, p.bill_id)
     return {"id": str(p.id), "status": p.status, "amount": str(p.amount), "currency": p.currency, "method": p.method, "provider": p.provider,
             "failure_reason": p.failure_reason, "captured_at": p.captured_at.isoformat() if p.captured_at else None, "receipt_number": bill.receipt_number,
-            "razorpay_payment_id": p.razorpay_payment_id}
+            "razorpay_payment_id": p.razorpay_payment_id, "bill": billing.bill_view(db, bill)}
 
 
 @router.post("/staff/billing/{session_id}/record-payment")
@@ -276,7 +285,7 @@ def _payment_dict(p: Payment):
 
 
 @router.post("/payments/{payment_id}/refund")
-def refund_payment(payment_id: uuid.UUID, body: RefundIn, ctx: StaffCtx = Depends(tenant_staff("owner", "manager")), db: Session = Depends(get_db)):
+def refund_payment(payment_id: uuid.UUID, body: RefundIn, ctx: StaffCtx = Depends(tenant_staff("owner")), db: Session = Depends(get_db)):
     p = db.get(Payment, payment_id)
     if not p or p.restaurant_id != ctx.restaurant_id or p.status not in ("captured", "partially_refunded"):
         raise AppError(404, "payment_not_found", "No refundable payment found.")

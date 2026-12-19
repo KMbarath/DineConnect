@@ -11,16 +11,6 @@ OPEN_STATUSES = ("pending", "active", "bill_requested")
 
 class TableSession(Base, IdMixin, TimeMixin, TenantMixin):
     __tablename__ = "table_sessions"
-    __table_args__ = (
-        # A table can have at most one live session at a time.
-        sa.Index(
-            "uq_one_open_session_per_table",
-            "table_id",
-            unique=True,
-            postgresql_where=sa.text("status IN ('pending','active','bill_requested')"),
-            sqlite_where=sa.text("status IN ('pending','active','bill_requested')"),
-        ),
-    )
     table_id: Mapped[uuid.UUID] = fk("restaurant_tables.id")
     # pending | active | bill_requested | closed | rejected | expired
     status: Mapped[str] = mapped_column(sa.String(20), default="pending", index=True)

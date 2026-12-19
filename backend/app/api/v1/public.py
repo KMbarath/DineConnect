@@ -59,10 +59,14 @@ def get_table(table_id: uuid.UUID, q: str | None = Query(default=None, descripti
     if active_qr and q != active_qr.token:  # rotated/old printed codes stop working
         raise AppError(404, "table_not_found", "This QR code is out of date. Please ask your waiter.")
     r = db.get(Restaurant, t.restaurant_id)
-    s = svc.open_session_for_table(db, t.id)
+    sessions = svc.open_sessions_for_table(db, t.id)
+    state = "none"
+    if sessions:
+        statuses = {session.status for session in sessions}
+        state = "pending" if "pending" in statuses else "bill_requested" if statuses == {"bill_requested"} else "active"
     return {"table": {"id": str(t.id), "number": t.number, "label": t.label}, "restaurant": restaurant_out(r),
             # only a coarse state is public — never ids, codes or guests
-            "session_state": s.status if s else "none"}
+            "session_state": state}
 
 
 @router.post("/tables/{table_id}/activation-request", status_code=201)
@@ -118,7 +122,17 @@ def approve_session(table_id: uuid.UUID, body: ApproveIn, ctx: StaffCtx = Depend
     t = _table_or_404(db, table_id)
     if t.restaurant_id != ctx.restaurant_id:
         raise AppError(404, "table_not_found", "Table not found.")
-    sess = svc.open_session_for_table(db, t.id)
+    if body.session_id:
+        sess = db.get(TableSession, body.session_id)
+        if not sess or sess.table_id != t.id or sess.restaurant_id != ctx.restaurant_id:
+            raise AppError(404, "not_found", "Session not found.")
+    else:
+        pending = db.scalars(
+            select(TableSession).where(TableSession.table_id == t.id, TableSession.status == "pending")
+        ).all()
+        if len(pending) > 1:
+            raise AppError(409, "session_id_required", "Choose which party's request to handle.")
+        sess = pending[0] if pending else None
     if not sess or sess.status != "pending":
         raise AppError(409, "not_pending", "There's no pending request for this table.")
     if not body.approve:
@@ -182,7 +196,7 @@ def table_qr(table_id: uuid.UUID, request: Request, base_url: str | None = None,
 
 
 @router.get("/tables/{table_id}/nfc-url")
-def table_nfc(table_id: uuid.UUID, ctx: StaffCtx = Depends(tenant_staff("owner", "manager")), db: Session = Depends(get_db), base_url: str = "http://localhost:3000"):
+def table_nfc(table_id: uuid.UUID, ctx: StaffCtx = Depends(tenant_staff("owner")), db: Session = Depends(get_db), base_url: str = "http://localhost:3000"):
     t = _table_or_404(db, table_id)
     if t.restaurant_id != ctx.restaurant_id:
         raise AppError(404, "table_not_found", "Table not found.")
@@ -196,7 +210,7 @@ def table_nfc(table_id: uuid.UUID, ctx: StaffCtx = Depends(tenant_staff("owner",
 
 
 @router.post("/tables/{table_id}/qr/rotate")
-def rotate_qr(table_id: uuid.UUID, ctx: StaffCtx = Depends(tenant_staff("owner", "manager")), db: Session = Depends(get_db)):
+def rotate_qr(table_id: uuid.UUID, ctx: StaffCtx = Depends(tenant_staff("owner")), db: Session = Depends(get_db)):
     from app.models.base import utcnow
 
     t = _table_or_404(db, table_id)

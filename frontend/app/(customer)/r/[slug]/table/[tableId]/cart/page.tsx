@@ -15,7 +15,7 @@ export default function CartPage() {
   const [placing, setPlacing] = useState(false);
   const [key, setKey] = useState(() => crypto.randomUUID()); // one idempotency key per order attempt
 
-  if (!guest) return <main className="p-6"><Empty title="No active table session" hint="Request ordering access to start a shared cart." action={<Link href={base}><Button>Back to table</Button></Link>} /></main>;
+  if (!guest) return <main className="p-6"><Empty title="No active private session" hint="Request ordering access to start your party's cart." action={<Link href={base}><Button>Back to table</Button></Link>} /></main>;
   const act = async (id: string, fn: () => Promise<any>) => { setBusy(id); try { await fn(); } catch (e: any) { toast(e.message, "error"); } finally { setBusy(null); } };
   const patch = (id: string, body: object) => act(id, () => call(`/cart/items/${id}`, { method: "PATCH", body }));
   const remove = (id: string) => act(id, () => call(`/cart/items/${id}`, { method: "DELETE" }));
@@ -31,7 +31,7 @@ export default function CartPage() {
   return (
     <main className="space-y-4 p-4">
       <h1 className="text-2xl">Table cart</h1>
-      <p className="text-sm text-muted">Everyone at your table sees and edits this same cart in real time.</p>
+      <p className="text-sm text-muted">Guests in your party see and edit this cart in real time.</p>
       {items.length === 0 ? <Empty title="Your cart is empty" hint="Add something delicious from the menu." action={<Link href={`${base}/menu`}><Button>Browse menu</Button></Link>} /> : <>
         <ul className="space-y-3">
           {items.map((i) => (

@@ -1,8 +1,7 @@
 import uuid
 from datetime import timedelta
 
-from sqlalchemy import select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -16,8 +15,38 @@ from app.services import events
 from app.services.pricing import get_settings_row
 
 
-def open_session_for_table(db: Session, table_id) -> TableSession | None:
-    return db.scalar(select(TableSession).where(TableSession.table_id == table_id, TableSession.status.in_(OPEN_STATUSES)))
+def open_sessions_for_table(db: Session, table_id) -> list[TableSession]:
+    return list(db.scalars(
+        select(TableSession)
+        .where(TableSession.table_id == table_id, TableSession.status.in_(OPEN_STATUSES))
+        .order_by(TableSession.created_at.desc())
+    ).all())
+
+
+def _lock_table(db: Session, table: RestaurantTable) -> RestaurantTable:
+    locked = db.scalar(select(RestaurantTable).where(RestaurantTable.id == table.id).with_for_update())
+    if not locked or locked.deleted_at or not locked.is_active:
+        raise AppError(404, "table_not_found", "This table code isn't valid. Please ask your waiter.")
+    return locked
+
+
+def _ensure_seat_available(db: Session, table: RestaurantTable):
+    occupied = db.scalar(
+        select(func.count(SessionGuest.id))
+        .join(TableSession, SessionGuest.session_id == TableSession.id)
+        .where(
+            TableSession.table_id == table.id,
+            TableSession.status.in_(OPEN_STATUSES),
+            SessionGuest.removed_at.is_(None),
+        )
+    ) or 0
+    if occupied >= table.capacity:
+        raise AppError(
+            409,
+            "table_full",
+            "This table is at capacity. A seat will be available when a party has paid and its session has ended.",
+            {"capacity": table.capacity, "occupied": occupied},
+        )
 
 
 def request_activation(db: Session, table: RestaurantTable, display_name: str, ip: str):
@@ -25,27 +54,21 @@ def request_activation(db: Session, table: RestaurantTable, display_name: str, i
     # Throttle spammy activation requests per device-IP + table.
     if store.incr(f"act:{table.id}:{ip}", 600) > 5:
         raise AppError(429, "too_many_requests", "Too many requests. Please ask your waiter for help.")
-    existing = open_session_for_table(db, table.id)
-    if existing:
-        if existing.status == "pending":
-            raise AppError(409, "activation_pending", "A request for this table is already waiting for approval.")
-        raise AppError(409, "session_active", "This table already has an active session. Join it with the table code.")
+    table = _lock_table(db, table)
+    _ensure_seat_available(db, table)
     now = utcnow()
     sess = TableSession(restaurant_id=table.restaurant_id, table_id=table.id, status="pending", last_activity_at=now)
     db.add(sess)
-    try:
-        db.flush()
-    except IntegrityError:
-        db.rollback()
-        raise AppError(409, "activation_pending", "Another guest just requested access for this table.")
+    db.flush()
     host = SessionGuest(restaurant_id=table.restaurant_id, session_id=sess.id, display_name=display_name or "Host", role="host")
     db.add(host)
     db.flush()
     sess.host_guest_id = host.id
     events.audit(db, "session.activation_requested", restaurant_id=table.restaurant_id, actor_type="guest", actor_id=host.id, entity="table_session", entity_id=sess.id, ip=ip)
     events.staff(db, table.restaurant_id, "activation_requested",
-                 {"session_id": str(sess.id), "table_id": str(table.id), "table_number": table.number, "requested_at": now.isoformat()},
-                 title=f"Table {table.number:02d} is requesting ordering access.")
+                 {"session_id": str(sess.id), "table_id": str(table.id), "table_number": table.number,
+                  "host_name": host.display_name, "requested_at": now.isoformat()},
+                 title=f"Table {table.number:02d} · {host.display_name}'s party is requesting access.")
     db.commit()
     token = create_guest_token(host.id, sess.id, table.restaurant_id, table.id)
     return sess, host, token
@@ -56,7 +79,26 @@ def _issue_code(db: Session, sess: TableSession) -> tuple[str, SessionAccessCode
     length = max(4, min(10, rs.session_code_length))
     # revoke every previous code for this session
     db.execute(update(SessionAccessCode).where(SessionAccessCode.session_id == sess.id, SessionAccessCode.revoked_at.is_(None)).values(revoked_at=utcnow()))
-    code = generate_code(length)
+    other_session_ids = db.scalars(
+        select(TableSession.id).where(
+            TableSession.table_id == sess.table_id,
+            TableSession.id != sess.id,
+            TableSession.status.in_(("active", "bill_requested")),
+        )
+    ).all()
+    existing_codes = db.scalars(
+        select(SessionAccessCode).where(
+            SessionAccessCode.session_id.in_(other_session_ids),
+            SessionAccessCode.revoked_at.is_(None),
+            SessionAccessCode.expires_at > utcnow(),
+        )
+    ).all() if other_session_ids else []
+    for _ in range(10):
+        code = generate_code(length)
+        if all(hash_code(code, row.session_id) != row.code_hash for row in existing_codes):
+            break
+    else:
+        raise AppError(503, "code_generation_failed", "Couldn't create a unique party code. Please try again.")
     row = SessionAccessCode(restaurant_id=sess.restaurant_id, session_id=sess.id, code_hash=hash_code(code, sess.id),
                             expires_at=utcnow() + timedelta(minutes=rs.session_code_ttl_minutes))
     db.add(row)
@@ -107,20 +149,37 @@ def rotate_code(db: Session, sess: TableSession, actor_type: str, actor_id) -> t
 
 def join(db: Session, table: RestaurantTable, code: str, display_name: str, ip: str):
     cfg = get_settings()
+    table = _lock_table(db, table)
     ipkey, tablekey = f"fail:{table.id}:{ip}", f"failtable:{table.id}"
     lock_s = cfg.session_code_lockout_minutes * 60
     for key, limit in ((ipkey, cfg.session_code_max_attempts), (tablekey, cfg.session_code_max_attempts * 4)):
         v = store.get(key)
         if v and int(v) >= limit:
             raise AppError(429, "locked_out", "Too many incorrect codes. Try again in a few minutes or ask your waiter.", {"retry_after_seconds": store.ttl(key) or lock_s})
-    sess = open_session_for_table(db, table.id)
-    row = None
-    if sess and sess.status in ("active", "bill_requested"):
-        row = db.scalar(select(SessionAccessCode).where(SessionAccessCode.session_id == sess.id, SessionAccessCode.revoked_at.is_(None), SessionAccessCode.expires_at > utcnow()))
     import hmac as _h
 
-    ok = bool(row) and _h.compare_digest(row.code_hash, hash_code(code, sess.id))
-    if not ok:
+    active_sessions = db.scalars(
+        select(TableSession).where(
+            TableSession.table_id == table.id,
+            TableSession.status.in_(("active", "bill_requested")),
+        )
+    ).all()
+    session_by_id = {sess.id: sess for sess in active_sessions}
+    rows = db.scalars(
+        select(SessionAccessCode).where(
+            SessionAccessCode.session_id.in_(session_by_id),
+            SessionAccessCode.revoked_at.is_(None),
+            SessionAccessCode.expires_at > utcnow(),
+        )
+    ).all() if session_by_id else []
+    matches = [
+        session_by_id[row.session_id]
+        for row in rows
+        if _h.compare_digest(row.code_hash, hash_code(code, row.session_id))
+    ]
+    if len(matches) > 1:
+        raise AppError(409, "ambiguous_code", "This code matches more than one party. Ask your host to get a new code.")
+    if not matches:
         n = store.incr(ipkey, lock_s)
         store.incr(tablekey, lock_s)
         events.audit(db, "session.join_failed", restaurant_id=table.restaurant_id, actor_type="guest", entity="restaurant_table", entity_id=table.id, ip=ip)
@@ -128,6 +187,8 @@ def join(db: Session, table: RestaurantTable, code: str, display_name: str, ip: 
         left = max(0, cfg.session_code_max_attempts - n)
         msg = "That code isn't right or has expired." + (f" {left} attempt{'s' if left != 1 else ''} left." if left else " Joining is paused for a few minutes.")
         raise AppError(401, "invalid_code", msg, {"attempts_left": left})
+    sess = matches[0]
+    _ensure_seat_available(db, table)
     store.delete(ipkey)
     guest = SessionGuest(restaurant_id=sess.restaurant_id, session_id=sess.id, display_name=display_name or "Guest", role="guest")
     db.add(guest)

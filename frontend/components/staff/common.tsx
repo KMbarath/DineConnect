@@ -17,10 +17,10 @@ export const SERVICE_LABEL: Record<string, string> = { need_waiter: "Needs a wai
 export const STATUS_TONE: Record<string, "neutral" | "green" | "amber" | "red" | "blue"> = { new: "blue", accepted: "blue", preparing: "amber", ready: "green", served: "neutral", cancelled: "red", created: "amber", captured: "green", failed: "red", refunded: "neutral", partially_refunded: "neutral", open: "amber", acknowledged: "blue", resolved: "green", paid: "green" };
 export const StatusBadge = ({ s }: { s: string }) => <Badge tone={STATUS_TONE[s] || "neutral"} className="capitalize">{s.replace("_", " ")}</Badge>;
 export const NEXT: Record<string, { to: string; label: string; roles: string[] }[]> = {
-  new: [{ to: "accepted", label: "Accept", roles: ["owner", "manager", "waiter", "kitchen"] }],
-  accepted: [{ to: "preparing", label: "Start preparing", roles: ["owner", "manager", "kitchen"] }],
-  preparing: [{ to: "ready", label: "Mark ready", roles: ["owner", "manager", "kitchen"] }],
-  ready: [{ to: "served", label: "Mark served", roles: ["owner", "manager", "waiter"] }],
+  new: [{ to: "accepted", label: "Accept", roles: ["waiter", "kitchen"] }],
+  accepted: [{ to: "preparing", label: "Start preparing", roles: ["kitchen"] }],
+  preparing: [{ to: "ready", label: "Mark ready", roles: ["kitchen"] }],
+  ready: [{ to: "served", label: "Mark served", roles: ["waiter"] }],
 };
 export const CANCELLABLE = ["new", "accepted", "preparing"];
 export function PageTitle({ title, sub, right }: { title: string; sub?: string; right?: React.ReactNode }) {

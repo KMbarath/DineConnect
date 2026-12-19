@@ -41,26 +41,7 @@ export function StaffProvider({ children }: { children: React.ReactNode }) {
   const meQ = useQuery({ queryKey: ["me", auth?.restaurantId], enabled: !!auth, queryFn: () => staffRequest<Me>("/auth/me"), retry: false });
   useEffect(() => { if (meQ.error) { saveStaff(null); router.replace("/staff/login"); } }, [meQ.error, router]);
   const me = meQ.data;
-  const platformRestaurantsQ = useQuery({
-    queryKey: ["platform-restaurants"],
-    enabled: !!auth && !!me?.is_super_admin,
-    queryFn: () => staffRequest<{ data: { id: string; name: string; is_active: boolean }[] }>("/platform/restaurants"),
-    retry: false,
-  });
-  const restaurants: RestaurantOption[] = me?.is_super_admin
-    ? (platformRestaurantsQ.data?.data || []).filter((r) => r.is_active).map((r) => ({ id: r.id, name: r.name }))
-    : (me?.memberships || []).map((r) => ({ id: r.restaurant_id, name: r.restaurant_name }));
-
-  useEffect(() => {
-    if (!auth || !me?.is_super_admin || platformRestaurantsQ.isLoading || platformRestaurantsQ.isError) return;
-    if (restaurants.some((restaurant) => restaurant.id === auth.restaurantId)) return;
-    const first = restaurants[0];
-    if (first) {
-      const selected: StaffAuth = { ...auth, restaurantId: first.id };
-      saveStaff(selected);
-      setAuth(selected);
-    }
-  }, [auth, me?.is_super_admin, platformRestaurantsQ.isLoading, platformRestaurantsQ.isError, restaurants]);
+  const restaurants: RestaurantOption[] = (me?.memberships || []).map((r) => ({ id: r.restaurant_id, name: r.restaurant_name }));
 
   const selectRestaurant = (id: string) => {
     if (!restaurants.some((restaurant) => restaurant.id === id) || !auth || auth.restaurantId === id) return;
@@ -81,9 +62,8 @@ export function StaffProvider({ children }: { children: React.ReactNode }) {
     }
   }, setConnected);
 
-  if (!checked || !auth || !me || (me.is_super_admin && !auth.restaurantId && platformRestaurantsQ.isLoading)) return <div className="flex min-h-screen items-center justify-center text-muted">Loading…</div>;
-  if (me.is_super_admin && !auth.restaurantId && platformRestaurantsQ.isError) return <div className="flex min-h-screen items-center justify-center p-4 text-center text-danger">Could not load restaurants. Refresh the page to try again.</div>;
-  if (me.is_super_admin && !auth.restaurantId && restaurants.length === 0) return <div className="flex min-h-screen items-center justify-center p-4 text-center text-muted">There are no active restaurants to select.</div>;
+  if (!checked || !auth || !me) return <div className="flex min-h-screen items-center justify-center text-muted">Loading…</div>;
   const logout = async () => { const a = loadStaff(); try { a && await fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1"}/auth/logout`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refresh_token: a.refresh }) }); } catch {} saveStaff(null); qc.clear(); router.replace("/staff/login"); };
-  return <C.Provider value={{ me, restaurants, activeRestaurantId: auth.restaurantId, selectRestaurant, api: staffRequest, can: (...r) => me.is_super_admin || r.includes(me.role), sound, setSound, connected, logout, feed }}>{children}</C.Provider>;
+  const workspaceRole = me.role;
+  return <C.Provider value={{ me, restaurants, activeRestaurantId: auth.restaurantId, selectRestaurant, api: staffRequest, can: (...r) => r.includes(workspaceRole), sound, setSound, connected, logout, feed }}>{children}</C.Provider>;
 }

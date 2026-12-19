@@ -25,7 +25,7 @@ export default function TableLanding() {
 
   if (info.isLoading || !ready) return <div className="space-y-4 p-6"><Skeleton className="h-44" /><Skeleton className="h-10 w-2/3" /><Skeleton className="h-12" /></div>;
   if (info.error) return <div className="p-6"><ErrorNote error={info.error} retry={() => info.refetch()} /></div>;
-  const { restaurant: r, table, session_state: state } = info.data;
+  const { restaurant: r, table } = info.data;
   const qs = q ? `?q=${encodeURIComponent(q)}` : "";
 
   return (
@@ -43,16 +43,15 @@ export default function TableLanding() {
 
         {guest ? (
           <Card className="space-y-3 p-4">
-            <p className="text-sm text-muted">You're part of this table's session as <b className="text-ink">{guest.name}</b>.</p>
+            <p className="text-sm text-muted">You're in your party's private session as <b className="text-ink">{guest.name}</b>.</p>
             <Link href={`${base}/menu`}><Button className="w-full" size="lg"><UtensilsCrossed size={18} />Go to menu</Button></Link>
           </Card>
         ) : (
           <div className="space-y-3">
             <Link href={`${base}/menu`} className="block"><Button className="w-full" size="lg"><UtensilsCrossed size={18} />Explore menu</Button></Link>
-            {state === "none" && <Link href={`${base}/session/activate${qs}`} className="block"><Button variant="outline" className="w-full" size="lg"><KeyRound size={18} />Request ordering access</Button></Link>}
-            {state === "pending" && <p className="rounded-xl bg-[#F6E7C6] p-3 text-sm">Someone at this table has already asked for ordering access. Once the waiter approves, ask them for the table code.</p>}
-            {(state === "active" || state === "bill_requested") && <Link href={`${base}/session/join`} className="block"><Button variant="outline" className="w-full" size="lg"><Users size={18} />Join existing session</Button></Link>}
-            <p className="text-center text-sm text-muted">Browsing is open to everyone. Ordering needs a quick OK from your waiter.</p>
+            <Link href={`${base}/session/activate${qs}`} className="block"><Button variant="outline" className="w-full" size="lg"><KeyRound size={18} />Start a private order</Button></Link>
+            <Link href={`${base}/session/join`} className="block"><Button variant="ghost" className="w-full" size="lg"><Users size={18} />Join a party with a code</Button></Link>
+            <p className="text-center text-sm text-muted">Each party has a private cart and bill. A waiter approves every new order session.</p>
           </div>
         )}
       </div>

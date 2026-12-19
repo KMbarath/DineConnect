@@ -20,7 +20,7 @@ export function TablesManager() {
   const [qr, setQr] = useState<{ n: number; src: string; url: string; id: string } | null>(null);
   const [adding, setAdding] = useState(false);
   const f = useForm({ resolver: zodResolver(z.object({ number: z.coerce.number().int().min(1, "Enter a table number"), capacity: z.coerce.number().int().min(1).max(50) })), defaultValues: { number: 1, capacity: 4 } });
-  const manager = can("owner", "manager");
+  const manager = can("owner");
   const showQr = async (t: any) => {
     const a = loadStaff(); const r = await fetch(`${API_URL}/tables/${t.id}/qr?base_url=${encodeURIComponent(location.origin)}`, { headers: { Authorization: `Bearer ${a?.access}`, ...(a?.restaurantId && { "X-Restaurant-Id": a.restaurantId }) } });
     if (!r.ok) return toast("Couldn't create the QR code", "error");
@@ -47,19 +47,20 @@ export function TablesManager() {
 
 /* ---------------- Categories ---------------- */
 export function CategoriesManager() {
-  const { api } = useStaff(); const act = useAct(); const refetch = useRefetch(["m-cats", "m-items"]);
+  const { api, can } = useStaff(); const act = useAct(); const refetch = useRefetch(["m-cats", "m-items"]);
+  const owner = can("owner");
   const q = useQuery({ queryKey: ["m-cats"], queryFn: () => api("/manage/categories") });
   const [edit, setEdit] = useState<any | null>(null);
   const f = useForm({ resolver: zodResolver(z.object({ name: z.string().trim().min(1, "Name is required").max(100), sort_order: z.coerce.number().int(), is_active: z.boolean() })) });
   useEffect(() => { if (edit) f.reset(edit.id ? { name: edit.name, sort_order: edit.sort_order, is_active: edit.is_active } : { name: "", sort_order: (q.data?.data.length || 0), is_active: true }); }, [edit]); // eslint-disable-line
   if (q.isLoading) return <Skeleton className="h-40" />;
   if (q.error) return <ErrorNote error={q.error} retry={() => q.refetch()} />;
-  return (<div className="space-y-4"><Button onClick={() => setEdit({})}><Plus size={16} />Add category</Button>
+  return (<div className="space-y-4">{owner && <Button onClick={() => setEdit({})}><Plus size={16} />Add category</Button>}
     <ul className="divide-y divide-line rounded-2xl border border-line bg-card">{q.data.data.map((c: any) => <li key={c.id} className="flex items-center justify-between gap-3 p-3"><span>{c.name} {!c.is_active && <Badge tone="red">Hidden</Badge>}<span className="ml-2 text-xs text-muted">order {c.sort_order}</span></span>
-      <span className="flex gap-1"><Button size="sm" variant="ghost" aria-label={`Edit ${c.name}`} onClick={() => setEdit(c)}><Pencil size={15} /></Button><Button size="sm" variant="ghost" aria-label={`Delete ${c.name}`} onClick={() => confirm(`Delete “${c.name}”?`) && act(async () => { await api(`/manage/categories/${c.id}`, { method: "DELETE" }); refetch(); }, "Category deleted")}><Trash2 size={15} /></Button></span></li>)}</ul>
-    <Modal open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? "Edit category" : "New category"}><form className="space-y-3" onSubmit={f.handleSubmit(async (v) => { if (await act(async () => { await api(edit.id ? `/manage/categories/${edit.id}` : "/manage/categories", { method: edit.id ? "PUT" : "POST", body: v }); refetch(); }, "Saved")) setEdit(null); })}>
+      {owner && <span className="flex gap-1"><Button size="sm" variant="ghost" aria-label={`Edit ${c.name}`} onClick={() => setEdit(c)}><Pencil size={15} /></Button><Button size="sm" variant="ghost" aria-label={`Delete ${c.name}`} onClick={() => confirm(`Delete “${c.name}”?`) && act(async () => { await api(`/manage/categories/${c.id}`, { method: "DELETE" }); refetch(); }, "Category deleted")}><Trash2 size={15} /></Button></span>}</li>)}</ul>
+    {owner && <Modal open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? "Edit category" : "New category"}><form className="space-y-3" onSubmit={f.handleSubmit(async (v) => { if (await act(async () => { await api(edit.id ? `/manage/categories/${edit.id}` : "/manage/categories", { method: edit.id ? "PUT" : "POST", body: v }); refetch(); }, "Saved")) setEdit(null); })}>
       <div><Label htmlFor="cn">Name</Label><Input id="cn" {...f.register("name")} /><FieldError msg={f.formState.errors.name?.message as string} /></div><div><Label htmlFor="co">Display order</Label><Input id="co" type="number" {...f.register("sort_order")} /></div>
-      <label className="flex min-h-11 items-center gap-2"><input type="checkbox" {...f.register("is_active")} />Visible on the menu</label><Button type="submit" className="w-full">Save</Button></form></Modal></div>);
+      <label className="flex min-h-11 items-center gap-2"><input type="checkbox" {...f.register("is_active")} />Visible on the menu</label><Button type="submit" className="w-full">Save</Button></form></Modal>}</div>);
 }
 
 /* ---------------- Menu items ---------------- */
@@ -74,7 +75,7 @@ export function MenuManager() {
   const items = useQuery({ queryKey: ["m-items"], queryFn: () => api("/manage/items") });
   const cats = useQuery({ queryKey: ["m-cats"], queryFn: () => api("/manage/categories") });
   const [edit, setEdit] = useState<any | null>(null); const [search, setSearch] = useState("");
-  const manager = can("owner", "manager");
+  const manager = can("owner");
   const f = useForm<any>({ resolver: zodResolver(itemSchema) });
   useEffect(() => { if (!edit) return; f.reset(edit.id ? { ...edit, price: Number(edit.price), ingredients: edit.ingredients.join(", "), allergens: edit.allergens.join(", "), image_url: edit.image_url || "", stock_quantity: edit.stock_quantity ?? "" } : { name: "", category_id: cats.data?.data[0]?.id || "", price: 0, description: "", image_url: "", ingredients: "", allergens: "", is_veg: true, spice_level: 0, prep_time_minutes: 15, is_popular: false, is_bestseller: false, is_featured: false, is_available: true, stock_quantity: "" }); }, [edit]); // eslint-disable-line
   const save = f.handleSubmit(async (v: any) => {
@@ -119,24 +120,28 @@ export function StaffManager() {
   const { api, me } = useStaff(); const act = useAct(); const refetch = useRefetch(["m-staff"]);
   const q = useQuery({ queryKey: ["m-staff"], queryFn: () => api("/manage/staff") });
   const [adding, setAdding] = useState(false);
-  const f = useForm({ resolver: zodResolver(z.object({ full_name: z.string().trim().min(1, "Required"), email: z.string().email("Enter a valid email"), password: z.string().min(8, "At least 8 characters"), role: z.enum(["owner", "manager", "waiter", "kitchen"]) })), defaultValues: { full_name: "", email: "", password: "", role: "waiter" as const } });
+  const assignableRoles = ["manager", "waiter", "kitchen"];
+  const f = useForm({ resolver: zodResolver(z.object({ full_name: z.string().trim().min(1, "Required"), email: z.string().email("Enter a valid email"), password: z.string().min(8, "At least 8 characters"), role: z.enum(["manager", "waiter", "kitchen"]) })), defaultValues: { full_name: "", email: "", password: "", role: "waiter" as const } });
   if (q.isLoading) return <Skeleton className="h-40" />;
   if (q.error) return <ErrorNote error={q.error} retry={() => q.refetch()} />;
   return (<div className="space-y-4"><Button onClick={() => setAdding(true)}><Plus size={16} />Add staff member</Button>
-    <div className="overflow-x-auto"><table className="w-full min-w-[34rem] text-left text-sm"><thead className="text-muted"><tr><th className="py-2">Name</th><th>Role</th><th>Status</th><th /></tr></thead><tbody className="divide-y divide-line">{q.data.data.map((s: any) => <tr key={s.id}><td className="py-3">{s.full_name}<span className="block text-xs text-muted">{s.email}</span></td>
-      <td><select aria-label={`Role for ${s.full_name}`} className="min-h-9 rounded-lg border border-line bg-white px-2 capitalize" value={s.role} disabled={s.user_id === me.id} onChange={(e) => act(async () => { await api(`/manage/staff/${s.id}`, { method: "PATCH", body: { role: e.target.value } }); refetch(); }, "Role updated")}>{["owner", "manager", "waiter", "kitchen"].map((r) => <option key={r}>{r}</option>)}</select></td>
-      <td>{s.is_active ? <Badge tone="green">Active</Badge> : <Badge tone="red">Disabled</Badge>}</td>
-      <td className="space-x-1 text-right">{s.user_id !== me.id && <Button size="sm" variant="outline" onClick={() => act(async () => { await api(`/manage/staff/${s.id}`, { method: "PATCH", body: { is_active: !s.is_active } }); refetch(); })}>{s.is_active ? "Disable" : "Enable"}</Button>}<Button size="sm" variant="ghost" onClick={() => { const p = window.prompt("New password (min 8 characters)"); if (p) act(async () => { await api(`/manage/staff/${s.id}`, { method: "PATCH", body: { password: p } }); }, "Password reset"); }}>Reset password</Button></td></tr>)}</tbody></table></div>
+    <div className="overflow-x-auto"><table className="w-full min-w-[34rem] text-left text-sm"><thead className="text-muted"><tr><th className="py-2">Name</th><th>Role</th><th>Status</th><th /></tr></thead><tbody className="divide-y divide-line">{q.data.data.map((s: any) => {
+      const ownerAccount = s.role === "owner";
+      return <tr key={s.id}><td className="py-3">{s.full_name}<span className="block text-xs text-muted">{s.email}</span></td>
+        <td>{ownerAccount ? <span className="capitalize">Owner</span> : <select aria-label={`Role for ${s.full_name}`} className="min-h-9 rounded-lg border border-line bg-white px-2 capitalize" value={s.role} disabled={s.user_id === me.id} onChange={(e) => act(async () => { await api(`/manage/staff/${s.id}`, { method: "PATCH", body: { role: e.target.value } }); refetch(); }, "Role updated")}>{assignableRoles.map((r) => <option key={r} value={r}>{r}</option>)}</select>}</td>
+        <td>{s.is_active ? <Badge tone="green">Active</Badge> : <Badge tone="red">Disabled</Badge>}</td>
+        <td className="space-x-1 text-right">{ownerAccount ? !s.is_active && s.user_id !== me.id && <Button size="sm" variant="outline" onClick={() => act(async () => { await api(`/manage/staff/${s.id}`, { method: "PATCH", body: { is_active: true } }); refetch(); })}>Enable</Button> : s.user_id !== me.id && <><Button size="sm" variant="outline" onClick={() => act(async () => { await api(`/manage/staff/${s.id}`, { method: "PATCH", body: { is_active: !s.is_active } }); refetch(); })}>{s.is_active ? "Disable" : "Enable"}</Button><Button size="sm" variant="ghost" onClick={() => { const p = window.prompt("New password (min 8 characters)"); if (p) act(async () => { await api(`/manage/staff/${s.id}`, { method: "PATCH", body: { password: p } }); }, "Password reset"); }}>Reset password</Button><Button size="sm" variant="danger" aria-label={`Delete ${s.full_name}`} onClick={() => { if (confirm(`Remove ${s.full_name} from this restaurant? Their access will end immediately.`)) act(async () => { await api(`/manage/staff/${s.id}`, { method: "DELETE" }); refetch(); }, "Staff account deleted"); }}><Trash2 size={15} />Delete</Button></>}</td></tr>;
+    })}</tbody></table></div>
     <Modal open={adding} onClose={() => setAdding(false)} title="Add staff member"><form className="space-y-3" onSubmit={f.handleSubmit(async (v) => { if (await act(async () => { await api("/manage/staff", { method: "POST", body: v }); refetch(); }, "Staff member added")) { setAdding(false); f.reset(); } })} noValidate>
       {(["full_name", "email", "password"] as const).map((k) => <div key={k}><Label htmlFor={k}>{k === "full_name" ? "Full name" : k === "email" ? "Email" : "Temporary password"}</Label><Input id={k} type={k === "password" ? "password" : k === "email" ? "email" : "text"} autoComplete="off" {...f.register(k)} /><FieldError msg={f.formState.errors[k]?.message as string} /></div>)}
-      <div><Label htmlFor="role">Role</Label><select id="role" className="min-h-11 w-full rounded-xl border border-line bg-white px-3 capitalize" {...f.register("role")}>{["manager", "waiter", "kitchen", "owner"].map((r) => <option key={r}>{r}</option>)}</select></div><Button type="submit" className="w-full">Add</Button></form></Modal></div>);
+      <div><Label htmlFor="role">Role</Label><select id="role" className="min-h-11 w-full rounded-xl border border-line bg-white px-3 capitalize" {...f.register("role")}>{assignableRoles.map((r) => <option key={r} value={r}>{r}</option>)}</select></div><Button type="submit" className="w-full">Add</Button></form></Modal></div>);
 }
 
 /* ---------------- Settings ---------------- */
 export function SettingsForm() {
   const { api, can } = useStaff(); const act = useAct(); const qc = useQueryClient();
   const q = useQuery({ queryKey: ["m-settings"], queryFn: () => api("/manage/settings") });
-  const manager = can("owner", "manager");
+  const manager = can("owner");
   const s = useForm<any>(); const w = useForm<any>(); const r = useForm<any>();
   useEffect(() => { if (q.data) { s.reset(q.data.settings); w.reset(q.data.wifi || { ssid: "", password: "", security: "WPA2", instructions: "", is_enabled: true }); r.reset(q.data.restaurant); } }, [q.data]); // eslint-disable-line
   if (q.isLoading) return <Skeleton className="h-60" />;

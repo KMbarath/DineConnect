@@ -20,7 +20,7 @@ docker compose up --build
 |---|---|
 | Customer demo (Table 5) | find the link in **Staff → Tables & QR** after signing in, or `http://localhost:3000/r/the-grand-kitchen/table/<table-uuid>?q=<qr-token>` |
 | Staff app | http://localhost:3000/staff/login |
-| Owner admin | http://localhost:3000/admin/dashboard |
+| Owner workspace | http://localhost:3000/owner/dashboard |
 | API docs (Swagger) | http://localhost:8000/docs |
 | Health | http://localhost:8000/health · http://localhost:8000/health/db |
 
@@ -41,7 +41,6 @@ The container start-up runs `alembic upgrade head` and the seed automatically.
 | Manager | manager@grandkitchen.demo | same |
 | Waiter | waiter@grandkitchen.demo | same |
 | Kitchen | kitchen@grandkitchen.demo | same |
-| Platform admin | admin@platform.demo | `SEED_SUPERADMIN_PASSWORD` (default `Admin@12345`) |
 
 **Try the full flow in 2 minutes:** sign in as the waiter in one window (Floor), open the customer link for a table in a phone-sized
 window → *Request ordering access* → approve in the waiter window → the guest phone shows the one-time code →

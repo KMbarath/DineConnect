@@ -29,7 +29,7 @@ export default function Join() {
   return (
     <main className="space-y-5 p-6">
       <h1 className="text-2xl">Join your table</h1>
-      <p className="text-muted">Ask whoever opened the table for the code, or ask your waiter.</p>
+      <p className="text-muted">Enter the code from someone in your party. Do not use a code from another party at this table.</p>
       <form onSubmit={submit} className="space-y-4" noValidate>
         <div><Label htmlFor="n">Your name</Label><Input id="n" autoComplete="given-name" {...f.register("display_name")} /><FieldError msg={f.formState.errors.display_name?.message} /></div>
         <div><Label htmlFor="c">Table code</Label><Input id="c" inputMode="numeric" autoComplete="one-time-code" maxLength={10} className="text-center font-display text-2xl tracking-[0.3em]" {...f.register("code")} /><FieldError msg={f.formState.errors.code?.message} /></div>

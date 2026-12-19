@@ -41,11 +41,11 @@ export default function Activate() {
       {code.code ? <>
         <Card className="p-6 text-center">
           <p className="font-display text-5xl tracking-[0.3em]">{code.code}</p>
-          <p className="mt-2 text-sm text-muted">Share this with the people at your table. They scan the QR, choose “Join existing session” and type it in. It expires soon and is only shown once.</p>
+          <p className="mt-2 text-sm text-muted">Share this only with people in your party. Anyone who joins can see your party's shared cart and bill. The code expires soon and is shown once.</p>
           <Button variant="outline" size="sm" className="mt-3" onClick={() => { navigator.clipboard?.writeText(code.code); toast("Code copied", "success"); }}><Copy size={16} />Copy</Button>
         </Card>
       </> : <p className="text-sm text-muted">The code was already shown. You can make a new one from the Orders tab at any time.</p>}
-      <Button size="lg" className="w-full" onClick={() => router.push(`${base}/menu`)}>Start ordering</Button>
+      <Button size="lg" className="w-full" onClick={() => router.push(`${base}/menu`)}>Open your private order</Button>
     </main>
   );
 
@@ -60,7 +60,7 @@ export default function Activate() {
   return (
     <main className="space-y-5 p-6">
       <h1 className="text-2xl">Request ordering access</h1>
-      <p className="text-muted">A waiter will confirm you're at this table, then you can order from your phone.</p>
+      <p className="text-muted">A waiter will approve your private party session. Other parties at this table will have separate carts and bills.</p>
       <form onSubmit={submit} className="space-y-4" noValidate>
         <div><Label htmlFor="n">Your name</Label><Input id="n" placeholder="e.g. Priya" autoComplete="given-name" {...form.register("display_name")} /><FieldError msg={form.formState.errors.display_name?.message} /></div>
         <Button size="lg" className="w-full" loading={busy} type="submit">Send request</Button>

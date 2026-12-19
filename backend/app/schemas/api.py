@@ -26,6 +26,7 @@ class JoinIn(BaseModel):
 
 class ApproveIn(BaseModel):
     approve: bool = True
+    session_id: uuid.UUID | None = None
 
 
 class CartAddIn(BaseModel):

@@ -1,7 +1,2 @@
-"use client";
-import { PaymentsList } from "@/components/staff/ops";
-import { PageTitle } from "@/components/staff/common";
-
-export default function Payments() {
-  return (<><PageTitle title="Payments" sub="Online and counter payments, with refunds." /><PaymentsList /></>);
-}
+import { redirect } from "next/navigation";
+export default function LegacyAdminPayments() { redirect("/owner/payments"); }
