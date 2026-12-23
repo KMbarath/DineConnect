@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ChangeEvent } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -139,14 +139,49 @@ export function StaffManager() {
 
 /* ---------------- Settings ---------------- */
 export function SettingsForm() {
-  const { api, can } = useStaff(); const act = useAct(); const qc = useQueryClient();
+  const { api, can } = useStaff(); const act = useAct(); const qc = useQueryClient(); const toast = useToast();
   const q = useQuery({ queryKey: ["m-settings"], queryFn: () => api("/manage/settings") });
   const manager = can("owner");
   const s = useForm<any>(); const w = useForm<any>(); const r = useForm<any>();
+  const [logoUploading, setLogoUploading] = useState(false);
   useEffect(() => { if (q.data) { s.reset(q.data.settings); w.reset(q.data.wifi || { ssid: "", password: "", security: "WPA2", instructions: "", is_enabled: true }); r.reset(q.data.restaurant); } }, [q.data]); // eslint-disable-line
   if (q.isLoading) return <Skeleton className="h-60" />;
   if (q.error) return <ErrorNote error={q.error} retry={() => q.refetch()} />;
   const done = () => qc.invalidateQueries({ queryKey: ["m-settings"] });
+  const uploadLogo = async (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+      toast("Choose a PNG, JPEG, or WebP image.", "error");
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      toast("The logo must be 2 MB or smaller.", "error");
+      return;
+    }
+
+    setLogoUploading(true);
+    try {
+      const imageDataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Could not read the selected image."));
+        reader.onerror = () => reject(reader.error || new Error("Could not read the selected image."));
+        reader.readAsDataURL(file);
+      });
+      const result = await act(
+        () => api("/manage/restaurant/logo", { method: "POST", body: { image_data_url: imageDataUrl } }),
+        "Logo uploaded",
+      );
+      if (result && result.logo_url) r.setValue("logo_url", result.logo_url, { shouldDirty: true });
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Could not read the selected image.", "error");
+    } finally {
+      setLogoUploading(false);
+    }
+  };
+  const logoUrl = r.watch("logo_url");
   return (<div className="grid gap-6 xl:grid-cols-2">
     <Card className="p-5"><h2 className="mb-3 text-xl">Billing & sessions</h2><form className="grid grid-cols-2 gap-3" onSubmit={s.handleSubmit((v: any) => act(async () => { await api("/manage/settings", { method: "PUT", body: { tax_percent: Number(v.tax_percent), service_charge_percent: Number(v.service_charge_percent), discount_percent: Number(v.discount_percent), session_code_length: Number(v.session_code_length), session_code_ttl_minutes: Number(v.session_code_ttl_minutes), session_idle_expiry_hours: Number(v.session_idle_expiry_hours) } }); done(); }, "Settings saved"))}>
       {([["tax_percent", "Tax %"], ["service_charge_percent", "Service charge %"], ["discount_percent", "Standing discount %"], ["session_code_length", "Table code digits (4–10)"], ["session_code_ttl_minutes", "Code valid for (min)"], ["session_idle_expiry_hours", "Idle session expiry (h)"]] as const).map(([k, l]) => <div key={k}><Label htmlFor={k}>{l}</Label><Input id={k} type="number" step="0.01" disabled={!manager} {...s.register(k)} /></div>)}
@@ -155,7 +190,13 @@ export function SettingsForm() {
       <div><Label htmlFor="ssid">Network name</Label><Input id="ssid" disabled={!manager} {...w.register("ssid")} /></div><div><Label htmlFor="wp">Password</Label><Input id="wp" disabled={!manager} {...w.register("password")} /></div><div><Label htmlFor="wi">Instructions</Label><Textarea id="wi" rows={2} disabled={!manager} {...w.register("instructions")} /></div>
       <label className="flex min-h-11 items-center gap-2"><input type="checkbox" disabled={!manager} {...w.register("is_enabled")} />Show to guests</label>{manager && <Button type="submit">Save Wi-Fi</Button>}</form></Card>
     <Card className="p-5 xl:col-span-2"><h2 className="mb-3 text-xl">Restaurant profile</h2><form className="grid gap-3 md:grid-cols-2" onSubmit={r.handleSubmit((v: any) => act(async () => { await api("/manage/restaurant", { method: "PUT", body: { name: v.name, tagline: v.tagline, logo_url: v.logo_url, cover_url: v.cover_url, address: v.address } }); done(); }, "Profile saved"))}>
-      {([["name", "Name"], ["tagline", "Tagline"], ["logo_url", "Logo URL"], ["cover_url", "Cover photo URL"], ["address", "Address"]] as const).map(([k, l]) => <div key={k}><Label htmlFor={`r${k}`}>{l}</Label><Input id={`r${k}`} disabled={!manager} {...r.register(k)} /></div>)}{manager && <Button type="submit" className="md:col-span-2">Save profile</Button>}</form></Card>
+      {([["name", "Name"], ["tagline", "Tagline"]] as const).map(([k, l]) => <div key={k}><Label htmlFor={`r${k}`}>{l}</Label><Input id={`r${k}`} disabled={!manager} {...r.register(k)} /></div>)}
+      <div className="space-y-2"><Label htmlFor="rlogo_url">Logo URL</Label><Input id="rlogo_url" disabled={!manager} {...r.register("logo_url")} />
+        <Label htmlFor="logo-file">Upload logo from your device or a synced drive</Label><Input id="logo-file" type="file" accept="image/png,image/jpeg,image/webp" disabled={!manager || logoUploading} onChange={uploadLogo} />
+        <p className="text-xs text-muted">PNG, JPEG, or WebP. Maximum 2 MB. Cloud drives can be selected when available in your device’s file picker.</p>
+        {logoUrl && <img src={logoUrl} alt="Restaurant logo preview" className="h-16 w-16 rounded-lg border border-line object-contain" />}
+      </div>
+      {([["cover_url", "Cover photo URL"], ["address", "Address"]] as const).map(([k, l]) => <div key={k}><Label htmlFor={`r${k}`}>{l}</Label><Input id={`r${k}`} disabled={!manager} {...r.register(k)} /></div>)}{manager && <Button type="submit" className="md:col-span-2">Save profile</Button>}</form></Card>
   </div>);
 }
 

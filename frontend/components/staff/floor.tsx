@@ -27,14 +27,14 @@ export function FloorBoard() {
   const tables: any[] = floor.data.data;
   const pending = floor.data.pending_requests || [];
   const shown = filter === "all" ? tables : tables.filter((t) => t.status === filter);
-  const canApprove = can("owner", "manager", "waiter");
+  const canApprove = can("manager", "waiter");
   return (
     <div className="space-y-5">
-      {pending.length > 0 && canApprove && <section aria-label="Pending requests" className="space-y-2">
+      {pending.length > 0 && <section aria-label="Pending requests" className="space-y-2">
         {pending.map((request: any) => (
           <Card key={request.session_id} className="flex flex-wrap items-center justify-between gap-3 border-saffron bg-[#FBF0D6] p-4">
             <div><p className="font-medium">Table {pad2(request.table_number)} · {request.host_name}'s private order</p><p className="flex items-center gap-1 text-sm text-muted"><Clock size={14} />{timeAgo(request.since)}</p></div>
-            <div className="flex gap-2"><Button loading={decide.isPending} onClick={() => decide.mutate({ tableId: request.table_id, sessionId: request.session_id, approve: true })}><Check size={16} />Approve</Button><Button variant="outline" onClick={() => decide.mutate({ tableId: request.table_id, sessionId: request.session_id, approve: false })}><X size={16} />Reject</Button></div>
+            {canApprove ? <div className="flex gap-2"><Button loading={decide.isPending} onClick={() => decide.mutate({ tableId: request.table_id, sessionId: request.session_id, approve: true })}><Check size={16} />Approve</Button><Button variant="outline" onClick={() => decide.mutate({ tableId: request.table_id, sessionId: request.session_id, approve: false })}><X size={16} />Reject</Button></div> : <span className="text-sm font-medium text-muted">Waiting for staff approval</span>}
           </Card>))}
       </section>}
       <div className="flex flex-wrap gap-1.5 text-sm" role="group" aria-label="Filter tables">
@@ -60,6 +60,7 @@ export function FloorBoard() {
 
 function TableDrawer({ id, onClose, onCode }: { id: string | null; onClose: () => void; onCode: (c: any) => void }) {
   const { api, can, me } = useStaff();
+  const canManageSessions = can("manager", "waiter");
   const qc = useQueryClient();
   const toast = useToast();
   const q = useQuery({ queryKey: ["table-detail", id], enabled: !!id, queryFn: () => api(`/staff/tables/${id}`) });
@@ -77,13 +78,13 @@ function TableDrawer({ id, onClose, onCode }: { id: string | null; onClose: () =
           <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-lg">{s.guests.find((g: any) => g.role === "host")?.name || "Guest"}'s private order</h3><p className="text-xs text-muted">{timeAgo(s.started_at)}</p></div><Badge tone="green">{s.status.replace("_", " ")}</Badge></div>
           <div className="grid grid-cols-3 gap-2 text-center text-sm"><Card className="p-2"><p className="text-muted">Guests</p><b>{s.guests.length}</b></Card><Card className="p-2"><p className="text-muted">Duration</p><b>{s.duration_minutes} min</b></Card><Card className="p-2"><p className="text-muted">Bill</p><b>{s.bill ? money(s.bill.total) : "—"}</b></Card></div>
           <p className="text-sm text-muted">{s.guests.map((g: any) => g.name + (g.role === "host" ? " (host)" : "")).join(", ")}</p>
-          {s.status === "pending" && can("owner", "manager", "waiter") && <div className="flex gap-2"><Button onClick={async () => { const r = await run(() => api(`/tables/${id}/approve-session`, { method: "POST", body: { approve: true, session_id: s.id } })); if (r?.code) onCode({ table: d.table.number, code: r.code, ttl: r.expires_in_seconds }); }}>Approve</Button><Button variant="outline" onClick={() => run(() => api(`/tables/${id}/approve-session`, { method: "POST", body: { approve: false, session_id: s.id } }), "Rejected")}>Reject</Button></div>}
-          {s.status !== "pending" && can("owner", "manager", "waiter") && <Button variant="outline" size="sm" onClick={async () => { const r = await run(() => api(`/sessions/${s.id}/staff-code`, { method: "POST" })); if (r) onCode({ table: d.table.number, code: r.code, ttl: r.expires_in_seconds }); }}>Generate party code</Button>}
+          {s.status === "pending" && canManageSessions && <div className="flex gap-2"><Button onClick={async () => { const r = await run(() => api(`/tables/${id}/approve-session`, { method: "POST", body: { approve: true, session_id: s.id } })); if (r?.code) onCode({ table: d.table.number, code: r.code, ttl: r.expires_in_seconds }); }}>Approve</Button><Button variant="outline" onClick={() => run(() => api(`/tables/${id}/approve-session`, { method: "POST", body: { approve: false, session_id: s.id } }), "Rejected")}>Reject</Button></div>}
+          {s.status !== "pending" && canManageSessions && <Button variant="outline" size="sm" onClick={async () => { const r = await run(() => api(`/sessions/${s.id}/staff-code`, { method: "POST" })); if (r) onCode({ table: d.table.number, code: r.code, ttl: r.expires_in_seconds }); }}>Generate party code</Button>}
           {s.service_requests.length > 0 && <section><h3 className="mb-1 text-lg">Service requests</h3><ul className="space-y-2">{s.service_requests.map((r: any) => <li key={r.id} className="flex items-center justify-between gap-2 rounded-xl bg-[#FBE3DC] p-2 text-sm"><span>{SERVICE_LABEL[r.type]}{r.note && ` · ${r.note}`}<span className="block text-xs text-muted">{timeAgo(r.created_at)}</span></span><span className="flex gap-1">{r.status === "open" && <Button size="sm" variant="outline" onClick={() => run(() => api(`/service-requests/${r.id}`, { method: "PATCH", body: { status: "acknowledged" } }))}>On it</Button>}<Button size="sm" onClick={() => run(() => api(`/service-requests/${r.id}`, { method: "PATCH", body: { status: "resolved" } }))}>Done</Button></span></li>)}</ul></section>}
           {s.cart.items.length > 0 && <section><h3 className="mb-1 text-lg">Private party cart</h3><ul className="text-sm text-muted">{s.cart.items.map((i: any) => <li key={i.id}>{i.quantity}× {i.name} <span className="text-xs">— {i.added_by}</span></li>)}</ul></section>}
           <section><h3 className="mb-1 text-lg">Orders</h3>{s.orders.length === 0 ? <p className="text-sm text-muted">No orders yet.</p> : <div className="space-y-3">{s.orders.map((o: any) => <OrderCard key={o.id} o={o} />)}</div>}</section>
           {s.bill && <section><h3 className="mb-1 text-lg">Private bill</h3><p className="text-sm">{money(s.bill.total)} total · paid {money(s.bill.amount_paid)} · <StatusBadge s={s.bill.status} /></p></section>}
-          {can("owner", "manager", "waiter") && s.status !== "pending" && <Button variant="danger" size="sm" onClick={() => { if (confirm("Close this private party session? Its table code and guest devices will stop working.")) run(() => api(`/sessions/${s.id}/close`, { method: "POST" }), "Session closed").then(onClose); }}>Close party session</Button>}
+          {canManageSessions && s.status !== "pending" && <Button variant="danger" size="sm" onClick={() => { if (confirm("Close this private party session? Its table code and guest devices will stop working.")) run(() => api(`/sessions/${s.id}/close`, { method: "POST" }), "Session closed").then(onClose); }}>Close party session</Button>}
         </section>)}
       </div>}
     </Modal>

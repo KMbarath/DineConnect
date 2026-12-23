@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.errors import AppError
 from app.core.security import decode_token
 from app.database.session import get_db
-from app.models import (Role, RestaurantStaff, SessionGuest, TableSession, User, UserRole)
+from app.models import (CustomerAccount, Role, RestaurantStaff, SessionGuest, TableSession, User, UserRole)
 
 STAFF_ROLES = {"owner", "manager", "waiter", "kitchen"}
 ALL_ROLES = STAFF_ROLES | {"super_admin"}
@@ -140,6 +140,25 @@ def current_guest(authorization: str | None = Header(default=None), db: Session 
 def current_guest_any(authorization: str | None = Header(default=None), db: Session = Depends(get_db)) -> GuestCtx:
     """Also allows a pending (not yet approved) host to poll their own status."""
     return resolve_guest(db, _bearer(authorization), require_active=False)
+
+
+@dataclass
+class CustomerCtx:
+    customer: CustomerAccount
+    restaurant_id: uuid.UUID
+
+
+def current_customer(authorization: str | None = Header(default=None), db: Session = Depends(get_db)) -> CustomerCtx:
+    try:
+        claims = decode_token(_bearer(authorization))
+    except jwt.PyJWTError:
+        raise AppError(401, "invalid_token", "Your customer sign-in expired. Please sign in again.")
+    if claims.get("typ") != "customer":
+        raise AppError(401, "invalid_token", "Wrong token type.")
+    customer = db.get(CustomerAccount, uuid.UUID(claims["sub"]))
+    if not customer or not customer.is_active or str(customer.restaurant_id) != claims.get("rid"):
+        raise AppError(401, "invalid_token", "This customer account is no longer active.")
+    return CustomerCtx(customer, customer.restaurant_id)
 
 
 def session_guest_for(session_id: uuid.UUID):

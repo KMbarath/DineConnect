@@ -12,7 +12,7 @@ from app.core.errors import AppError
 from app.core.security import new_qr_token
 from app.database.session import get_db
 from app.models import (MenuCategory, MenuItem, MenuItemAddon, MenuItemImage, MenuItemVariant, Restaurant,
-                        RestaurantTable, RestaurantWifiSettings, SessionGuest, TableQRCode, TableSession)
+                        RestaurantLogo, RestaurantTable, RestaurantWifiSettings, SessionGuest, TableQRCode, TableSession)
 from app.schemas.api import ActivationIn, ApproveIn, JoinIn
 from app.services import events, sessions as svc
 from app.services.pricing import get_settings_row, item_available
@@ -34,6 +34,21 @@ def restaurant_out(r: Restaurant) -> dict:
 @router.get("/restaurants/{slug}")
 def get_restaurant(slug: str, db: Session = Depends(get_db)):
     return restaurant_out(restaurant_by_slug(db, slug))
+
+
+@router.get("/media/{asset_id}")
+def get_restaurant_logo(asset_id: uuid.UUID, db: Session = Depends(get_db)):
+    logo = db.get(RestaurantLogo, asset_id)
+    if logo is None:
+        raise AppError(404, "image_not_found", "This image could not be found.")
+    return Response(
+        content=logo.image_data,
+        media_type=logo.content_type,
+        headers={
+            "Cache-Control": "public, max-age=31536000, immutable",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.get("/restaurants/{slug}/settings")
@@ -118,7 +133,7 @@ def new_code(session_id: uuid.UUID, ctx: GuestCtx = Depends(current_guest), db: 
 
 # ---------------- staff side of the activation flow ----------------
 @router.post("/tables/{table_id}/approve-session")
-def approve_session(table_id: uuid.UUID, body: ApproveIn, ctx: StaffCtx = Depends(tenant_staff("owner", "manager", "waiter")), db: Session = Depends(get_db)):
+def approve_session(table_id: uuid.UUID, body: ApproveIn, ctx: StaffCtx = Depends(tenant_staff("manager", "waiter")), db: Session = Depends(get_db)):
     t = _table_or_404(db, table_id)
     if t.restaurant_id != ctx.restaurant_id:
         raise AppError(404, "table_not_found", "Table not found.")
@@ -143,7 +158,7 @@ def approve_session(table_id: uuid.UUID, body: ApproveIn, ctx: StaffCtx = Depend
 
 
 @router.post("/sessions/{session_id}/close")
-def close_session(session_id: uuid.UUID, ctx: StaffCtx = Depends(tenant_staff("owner", "manager", "waiter")), db: Session = Depends(get_db)):
+def close_session(session_id: uuid.UUID, ctx: StaffCtx = Depends(tenant_staff("manager", "waiter")), db: Session = Depends(get_db)):
     from app.models import Bill, Order
     from app.services.orders import ACTIVE
 
@@ -156,7 +171,7 @@ def close_session(session_id: uuid.UUID, ctx: StaffCtx = Depends(tenant_staff("o
     has_orders = bool(db.scalar(select(func.count()).select_from(Order).where(Order.session_id == sess.id, Order.status != "cancelled")))
     if sess.status == "pending":
         reason = "rejected"
-    elif not paid and has_orders and ctx.role not in ("owner", "manager", "super_admin"):
+    elif not paid and has_orders and ctx.role != "manager":
         raise AppError(409, "unpaid", "The bill isn't paid yet. A manager can close an unpaid table.")
     elif active_orders:
         raise AppError(409, "orders_in_progress", f"{active_orders} order(s) are still in progress. Serve or cancel them first.")
@@ -166,7 +181,7 @@ def close_session(session_id: uuid.UUID, ctx: StaffCtx = Depends(tenant_staff("o
 
 
 @router.post("/sessions/{session_id}/staff-code")
-def staff_new_code(session_id: uuid.UUID, ctx: StaffCtx = Depends(tenant_staff("owner", "manager", "waiter")), db: Session = Depends(get_db)):
+def staff_new_code(session_id: uuid.UUID, ctx: StaffCtx = Depends(tenant_staff("manager", "waiter")), db: Session = Depends(get_db)):
     sess = db.get(TableSession, session_id)
     if not sess or sess.restaurant_id != ctx.restaurant_id:
         raise AppError(404, "not_found", "Session not found.")

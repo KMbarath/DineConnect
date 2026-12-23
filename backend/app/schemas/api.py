@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 
@@ -8,6 +9,69 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 class LoginIn(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=200)
+
+
+class CustomerSignupIn(BaseModel):
+    email: EmailStr
+    full_name: str = Field(min_length=1, max_length=200)
+    password: str = Field(min_length=8, max_length=200)
+    phone: str | None = Field(default=None, min_length=7, max_length=30)
+
+    @field_validator("full_name")
+    @classmethod
+    def trim_customer_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Name is required.")
+        return value
+
+
+class CustomerLoginIn(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=200)
+
+
+class CustomerOrderLineIn(BaseModel):
+    menu_item_id: uuid.UUID
+    variant_id: uuid.UUID | None = None
+    addon_ids: list[uuid.UUID] = Field(default_factory=list, max_length=20)
+    quantity: int = Field(ge=1, le=50)
+    instructions: str | None = Field(default=None, max_length=300)
+
+
+class CustomerOrderIn(BaseModel):
+    fulfillment: Literal["pickup", "delivery"]
+    phone: str = Field(min_length=7, max_length=30)
+    delivery_address: str | None = Field(default=None, max_length=1000)
+    note: str | None = Field(default=None, max_length=500)
+    items: list[CustomerOrderLineIn] = Field(min_length=1, max_length=50)
+
+    @field_validator("delivery_address")
+    @classmethod
+    def require_delivery_address(cls, value, info):
+        if info.data.get("fulfillment") == "delivery" and not (value or "").strip():
+            raise ValueError("A delivery address is required.")
+        return value
+
+
+class ReservationIn(BaseModel):
+    starts_at: datetime
+    party_size: int = Field(ge=1, le=50)
+    phone: str = Field(min_length=7, max_length=30)
+    note: str | None = Field(default=None, max_length=500)
+
+
+class ReservationResponseIn(BaseModel):
+    action: Literal["confirm", "cancel"]
+    token: str = Field(min_length=20, max_length=100)
+
+
+class ReservationStatusIn(BaseModel):
+    status: Literal["restaurant_confirmed", "cancelled", "checked_in", "completed", "no_show"]
+
+
+class CustomerOrderStatusIn(BaseModel):
+    status: Literal["accepted", "preparing", "ready", "out_for_delivery", "completed", "cancelled"]
 
 
 class RefreshIn(BaseModel):
@@ -179,3 +243,7 @@ class RestaurantPatchIn(BaseModel):
     cover_url: str | None = None
     address: str | None = None
     is_active: bool | None = None
+
+
+class RestaurantLogoUploadIn(BaseModel):
+    image_data_url: str = Field(min_length=1, max_length=2_800_000)

@@ -23,6 +23,7 @@ export function RequestsList() {
 
 export function SessionsList() {
   const { api, can } = useStaff(); const qc = useQueryClient(); const toast = useToast();
+  const canManageSessions = can("manager", "waiter");
   const [code, setCode] = useState<string | null>(null);
   const q = useQuery({ queryKey: ["sessions"], queryFn: () => api("/staff/sessions"), refetchInterval: 20000 });
   const run = async (fn: () => Promise<any>, ok: string) => { try { const r = await fn(); toast(ok, "success"); qc.invalidateQueries({ queryKey: ["sessions"] }); qc.invalidateQueries({ queryKey: ["floor"] }); return r; } catch (e: any) { toast(e.message, "error"); } };
@@ -34,9 +35,9 @@ export function SessionsList() {
       <tbody className="divide-y divide-line">{q.data.data.map((s: any) => (
         <tr key={s.id}><td className="py-3 font-display text-lg">{pad2(s.table_number)}<span className="block font-sans text-xs text-muted">{s.host_name}'s party</span></td><td><StatusBadge s={s.status} /></td><td>{timeAgo(s.created_at)}</td>
           <td className="space-x-2 py-2 text-right">
-            {s.status === "pending" && can("owner", "manager", "waiter") && <><Button size="sm" onClick={async () => { const r = await run(() => api(`/tables/${s.table_id}/approve-session`, { method: "POST", body: { approve: true, session_id: s.id } }), "Approved"); if (r?.code) setCode(r.code); }}>Approve</Button><Button size="sm" variant="outline" onClick={() => run(() => api(`/tables/${s.table_id}/approve-session`, { method: "POST", body: { approve: false, session_id: s.id } }), "Rejected")}>Reject</Button></>}
-            {s.status !== "pending" && can("owner", "manager", "waiter") && <Button size="sm" variant="outline" onClick={async () => { const r = await run(() => api(`/sessions/${s.id}/staff-code`, { method: "POST" }), "New code ready"); if (r?.code) setCode(r.code); }}>New code</Button>}
-            {s.status !== "pending" && <Button size="sm" variant="ghost" onClick={() => { if (confirm("Close this session?")) run(() => api(`/sessions/${s.id}/close`, { method: "POST" }), "Closed"); }}>Close</Button>}
+            {s.status === "pending" && canManageSessions && <><Button size="sm" onClick={async () => { const r = await run(() => api(`/tables/${s.table_id}/approve-session`, { method: "POST", body: { approve: true, session_id: s.id } }), "Approved"); if (r?.code) setCode(r.code); }}>Approve</Button><Button size="sm" variant="outline" onClick={() => run(() => api(`/tables/${s.table_id}/approve-session`, { method: "POST", body: { approve: false, session_id: s.id } }), "Rejected")}>Reject</Button></>}
+            {s.status !== "pending" && canManageSessions && <Button size="sm" variant="outline" onClick={async () => { const r = await run(() => api(`/sessions/${s.id}/staff-code`, { method: "POST" }), "New code ready"); if (r?.code) setCode(r.code); }}>New code</Button>}
+            {s.status !== "pending" && canManageSessions && <Button size="sm" variant="ghost" onClick={() => { if (confirm("Close this session?")) run(() => api(`/sessions/${s.id}/close`, { method: "POST" }), "Closed"); }}>Close</Button>}
           </td></tr>))}</tbody></table></div>
     <Modal open={!!code} onClose={() => setCode(null)} title="Private party code"><p className="text-center font-display text-6xl tracking-[0.3em]">{code}</p><p className="mt-3 text-center text-sm text-muted">Share only with guests in this party. Shown once; the old code no longer works.</p></Modal>
   </>);

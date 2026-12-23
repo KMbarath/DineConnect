@@ -76,12 +76,16 @@ describe("role and landing workflows", () => {
     queryClient.clear();
   });
 
-  it("uses the QR guidance when no demo table is configured", () => {
+  it("lets visitors choose customer or restaurant account access", () => {
     vi.stubEnv("DEMO_TABLE_URL", "");
     render(<Home />);
 
-    expect(screen.getByRole("link", { name: /How customers get started/ }).getAttribute("href")).toBe("#customer-entry");
-    expect(screen.getByText(/Use the QR code or NFC tag at your table/)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "How would you like to continue?" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe("/customer/login");
+    expect(screen.getByRole("link", { name: /Sign up/ }).getAttribute("href")).toBe("/customer/signup");
+    expect(screen.getByRole("link", { name: /Restaurant sign in/ }).getAttribute("href")).toBe("/staff/login");
+    expect(screen.getByText(/Restaurant accounts are created by the restaurant owner or manager/)).toBeTruthy();
+    expect(screen.getByText(/Dine-in ordering is a separate flow/)).toBeTruthy();
   });
 
   it("links to a configured demo table when available", () => {

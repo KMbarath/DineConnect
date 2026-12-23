@@ -19,12 +19,19 @@ docker compose up --build
 | What | URL |
 |---|---|
 | Customer demo (Table 5) | find the link in **Staff → Tables & QR** after signing in, or `http://localhost:3000/r/the-grand-kitchen/table/<table-uuid>?q=<qr-token>` |
+| Customer online ordering | http://localhost:3000/order |
+| Customer sign up / sign in | http://localhost:3000/customer/signup · http://localhost:3000/customer/login |
+| Table reservations | http://localhost:3000/customer/reservations |
 | Staff app | http://localhost:3000/staff/login |
 | Owner workspace | http://localhost:3000/owner/dashboard |
 | API docs (Swagger) | http://localhost:8000/docs |
 | Health | http://localhost:8000/health · http://localhost:8000/health/db |
 
 The container start-up runs `alembic upgrade head` and the seed automatically.
+
+Online ordering and table QR ordering are separate customer flows. Online customers create an account and choose pickup or delivery; table QR guests continue using the existing waiter-approved dining session. Managers manage online orders and reservations under **Online orders**. Owners can view those records but cannot change them.
+
+Reservations are held for 90 minutes and use the restaurant's configured timezone. Customers receive an email 15 minutes before their booking asking them to confirm attendance; unconfirmed reservations are released at the booked time. Configure `CUSTOMER_RESTAURANT_SLUG`, `PUBLIC_APP_URL`, and `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `SMTP_FROM_EMAIL` in `.env` to enable reservation bookings and reminder emails. The reservation API returns a clear error while SMTP is not configured.
 
 ### Without Docker
 

@@ -1,5 +1,6 @@
 "use client";
 import * as React from "react";
+import { Eye, EyeOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 type BtnProps = React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "outline" | "ghost" | "danger" | "soft"; size?: "sm" | "md" | "lg"; loading?: boolean };
@@ -24,6 +25,25 @@ export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttribute
   <input ref={ref} className={cn("min-h-11 w-full rounded-xl border border-line bg-white px-3 text-[15px] placeholder:text-muted/70 focus:border-forest focus:outline-none", className)} {...p} />
 ));
 Input.displayName = "Input";
+
+export const PasswordInput = React.forwardRef<HTMLInputElement, Omit<React.InputHTMLAttributes<HTMLInputElement>, "type">>(({ className, ...p }, ref) => {
+  const [visible, setVisible] = React.useState(false);
+  return (
+    <span className="relative block">
+      <Input ref={ref} {...p} type={visible ? "text" : "password"} className={cn("pr-12", className)} />
+      <button
+        type="button"
+        aria-label={visible ? "Hide password" : "Show password"}
+        aria-pressed={visible}
+        onClick={() => setVisible((shown) => !shown)}
+        className="absolute inset-y-0 right-0 inline-flex w-11 items-center justify-center rounded-r-xl text-muted hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-forest"
+      >
+        {visible ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+      </button>
+    </span>
+  );
+});
+PasswordInput.displayName = "PasswordInput";
 
 export const Textarea = React.forwardRef<HTMLTextAreaElement, React.TextareaHTMLAttributes<HTMLTextAreaElement>>(({ className, ...p }, ref) => (
   <textarea ref={ref} className={cn("w-full rounded-xl border border-line bg-white p-3 text-[15px] placeholder:text-muted/70 focus:border-forest focus:outline-none", className)} {...p} />

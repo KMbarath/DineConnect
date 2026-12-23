@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import hmac
 import json
@@ -89,6 +90,53 @@ def test_manager_cannot_create_or_modify_owner_accounts(client, manager, owner):
     assert client.get(f"{API}/auth/me", headers=owner).status_code == 200
 
 
+def test_owner_can_upload_and_serve_restaurant_logo(client, owner, manager):
+    image = b"\x89PNG\r\n\x1a\nlogo"
+    response = client.post(
+        f"{API}/manage/restaurant/logo",
+        headers=owner,
+        json={"image_data_url": "data:image/png;base64," + base64.b64encode(image).decode()},
+    )
+    assert response.status_code == 200, response.text
+    logo_url = response.json()["logo_url"]
+    assert logo_url.startswith("http://testserver/api/v1/media/")
+
+    served = client.get(logo_url)
+    assert served.status_code == 200
+    assert served.content == image
+    assert served.headers["content-type"] == "image/png"
+    assert served.headers["x-content-type-options"] == "nosniff"
+
+    settings = client.get(f"{API}/manage/settings", headers=owner).json()
+    assert settings["restaurant"]["logo_url"] == logo_url
+    assert client.post(
+        f"{API}/manage/restaurant/logo",
+        headers=manager,
+        json={"image_data_url": "data:image/png;base64," + base64.b64encode(image).decode()},
+    ).status_code == 403
+
+
+def test_restaurant_logo_upload_rejects_mismatched_image_data(client, owner):
+    response = client.post(
+        f"{API}/manage/restaurant/logo",
+        headers=owner,
+        json={"image_data_url": "data:image/png;base64," + base64.b64encode(b"not an image").decode()},
+    )
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_logo"
+
+
+def test_restaurant_logo_upload_rejects_images_over_two_megabytes(client, owner):
+    image = b"\x89PNG\r\n\x1a\n" + b"x" * (2 * 1024 * 1024)
+    response = client.post(
+        f"{API}/manage/restaurant/logo",
+        headers=owner,
+        json={"image_data_url": "data:image/png;base64," + base64.b64encode(image).decode()},
+    )
+    assert response.status_code == 413
+    assert response.json()["error"]["code"] == "logo_too_large"
+
+
 def test_owner_deletion_revokes_staff_access_and_allows_account_recreation(client, owner, db):
     email = "delete-test-waiter@example.com"
     created = client.post(f"{API}/manage/staff", headers=owner, json={
@@ -147,7 +195,7 @@ def test_tenant_isolation(client, owner, table_ids, db):
     other = login(client, "o@othercafe.demo", "Other@12345")
     assert client.get(f"{API}/manage/tables", headers=other).json()["data"] == []
     # other tenant's owner can't touch our table or approve for it
-    assert client.post(f"{API}/tables/{table_ids[1]}/approve-session", json={}, headers=other).status_code in (404, 409)
+    assert client.post(f"{API}/tables/{table_ids[1]}/approve-session", json={}, headers=other).status_code in (403, 404, 409)
     assert client.get(f"{API}/staff/tables/{table_ids[1]}", headers=other).status_code == 404
     # nor spoof our restaurant via header
     assert client.get(f"{API}/manage/tables", headers={**other, "X-Restaurant-Id": client.get(f"{API}/restaurants/{SLUG}").json()["id"]}).status_code == 403
@@ -184,6 +232,30 @@ def test_activation_approval_and_join(client, waiter, table_ids, db):
     assert client.post(f"{API}/sessions/{sid}/claim-code", headers=host).status_code == 404
     g = join(client, t, code, "Guest B")
     assert client.get(f"{API}/sessions/{sid}", headers=g).json()["guests"].__len__() == 2
+
+
+def test_owner_can_view_sessions_but_only_staff_can_manage_access(client, owner, waiter, table_ids):
+    table_id = table_ids[2]
+    request = client.post(f"{API}/tables/{table_id}/activation-request", json={"display_name": "Waiting Guest"})
+    assert request.status_code == 201
+    session_id = request.json()["session_id"]
+
+    pending = client.get(f"{API}/staff/sessions", headers=owner)
+    assert pending.status_code == 200
+    assert any(row["id"] == session_id and row["status"] == "pending" for row in pending.json()["data"])
+    assert client.post(f"{API}/tables/{table_id}/approve-session", json={
+        "approve": True, "session_id": session_id,
+    }, headers=owner).status_code == 403
+
+    approved = client.post(f"{API}/tables/{table_id}/approve-session", json={
+        "approve": True, "session_id": session_id,
+    }, headers=waiter)
+    assert approved.status_code == 200 and approved.json()["status"] == "active"
+
+    assert client.post(f"{API}/sessions/{session_id}/staff-code", headers=owner).status_code == 403
+    assert client.post(f"{API}/sessions/{session_id}/staff-code", headers=waiter).status_code == 200
+    assert client.post(f"{API}/sessions/{session_id}/close", headers=owner).status_code == 403
+    assert client.post(f"{API}/sessions/{session_id}/close", headers=waiter).status_code == 200
 
 
 def test_pending_session_cannot_order(client, table_ids, dishes):

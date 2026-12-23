@@ -28,6 +28,14 @@ class Settings(BaseSettings):
     refresh_token_expire_days: int = 7
     guest_token_expire_hours: int = 12
     cors_origins: str = "http://localhost:3000"
+    customer_restaurant_slug: str = "the-grand-kitchen"
+    public_app_url: str = "http://localhost:3000"
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from_email: str = ""
+    smtp_use_tls: bool = True
 
     session_code_length: int = 6
     session_code_ttl_minutes: int = 15

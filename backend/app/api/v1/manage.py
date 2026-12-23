@@ -1,8 +1,10 @@
 """Owner-managed restaurant configuration: menu, tables, staff, settings and Wi-Fi."""
+import base64
+import binascii
 import re
 import uuid
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -11,9 +13,9 @@ from app.core.errors import AppError
 from app.core.security import hash_password, new_qr_token
 from app.database.session import get_db
 from app.models import (MenuCategory, MenuItem, MenuItemAddon, MenuItemImage, MenuItemVariant, Restaurant, RestaurantSettings,
-                        RestaurantStaff, RestaurantTable, RestaurantWifiSettings, Role, TableQRCode, User, UserRole, OPEN_STATUSES, TableSession)
+                        RestaurantLogo, RestaurantReservation, RestaurantStaff, RestaurantTable, RestaurantWifiSettings, Role, TableQRCode, User, UserRole, OPEN_STATUSES, TableSession)
 from app.models.base import utcnow
-from app.schemas.api import (CategoryIn, ItemIn, RestaurantIn, RestaurantPatchIn, SettingsIn, StaffIn, StaffPatchIn, TableIn, WifiIn)
+from app.schemas.api import (CategoryIn, ItemIn, RestaurantIn, RestaurantLogoUploadIn, RestaurantPatchIn, SettingsIn, StaffIn, StaffPatchIn, TableIn, WifiIn)
 from app.services import events
 from app.services.pricing import get_settings_row
 
@@ -188,6 +190,13 @@ def create_table(body: TableIn, ctx: StaffCtx = Depends(tenant_staff(*OWNER)), d
 @router.put("/tables/{tid}")
 def update_table(tid: uuid.UUID, body: TableIn, ctx: StaffCtx = Depends(tenant_staff(*OWNER)), db: Session = Depends(get_db)):
     t = _own(db, RestaurantTable, tid, ctx)
+    largest_reservation = db.scalar(select(func.max(RestaurantReservation.party_size)).where(
+        RestaurantReservation.table_id == t.id,
+        RestaurantReservation.status.in_(("booked", "restaurant_confirmed", "awaiting_confirmation", "confirmed", "checked_in")),
+        RestaurantReservation.ends_at > utcnow(),
+    ))
+    if largest_reservation and body.capacity < largest_reservation:
+        raise AppError(409, "table_reserved", "This table's capacity can't be reduced below its upcoming reservation size.")
     t.label, t.capacity = body.label, body.capacity
     db.commit()
     return _tbl(t)
@@ -198,6 +207,12 @@ def delete_table(tid: uuid.UUID, ctx: StaffCtx = Depends(tenant_staff(*OWNER)), 
     t = _own(db, RestaurantTable, tid, ctx)
     if db.scalar(select(TableSession.id).where(TableSession.table_id == t.id, TableSession.status.in_(OPEN_STATUSES))):
         raise AppError(409, "table_in_use", "This table has a live session. Close it first.")
+    if db.scalar(select(RestaurantReservation.id).where(
+        RestaurantReservation.table_id == t.id,
+        RestaurantReservation.status.in_(("booked", "restaurant_confirmed", "awaiting_confirmation", "confirmed", "checked_in")),
+        RestaurantReservation.ends_at > utcnow(),
+    )):
+        raise AppError(409, "table_reserved", "This table has an upcoming reservation. Complete or cancel it first.")
     t.deleted_at, t.is_active = utcnow(), False
     for qr in db.scalars(select(TableQRCode).where(TableQRCode.table_id == t.id, TableQRCode.is_active.is_(True))):
         qr.is_active, qr.revoked_at = False, utcnow()
@@ -322,6 +337,58 @@ def put_restaurant(body: RestaurantPatchIn, ctx: StaffCtx = Depends(tenant_staff
         setattr(r, k, v)
     db.commit()
     return {"status": "updated"}
+
+
+@router.post("/restaurant/logo")
+def upload_restaurant_logo(
+    body: RestaurantLogoUploadIn,
+    request: Request,
+    ctx: StaffCtx = Depends(tenant_staff(*OWNER)),
+    db: Session = Depends(get_db),
+):
+    try:
+        header, encoded = body.image_data_url.split(",", 1)
+        content_type = header.removeprefix("data:").removesuffix(";base64")
+        if header != f"data:{content_type};base64" or content_type not in {
+            "image/png", "image/jpeg", "image/webp"
+        }:
+            raise ValueError
+        image_data = base64.b64decode(encoded, validate=True)
+    except (ValueError, binascii.Error):
+        raise AppError(400, "invalid_logo", "Choose a PNG, JPEG, or WebP image.") from None
+
+    if len(image_data) > 2 * 1024 * 1024:
+        raise AppError(413, "logo_too_large", "The logo must be 2 MB or smaller.")
+    valid_signature = (
+        (content_type == "image/png" and image_data.startswith(b"\x89PNG\r\n\x1a\n"))
+        or (content_type == "image/jpeg" and image_data.startswith(b"\xff\xd8\xff"))
+        or (content_type == "image/webp" and image_data.startswith(b"RIFF") and image_data[8:12] == b"WEBP")
+    )
+    if not valid_signature:
+        raise AppError(400, "invalid_logo", "The selected file is not a valid PNG, JPEG, or WebP image.")
+
+    logo = db.scalar(select(RestaurantLogo).where(RestaurantLogo.restaurant_id == ctx.restaurant_id))
+    if logo is None:
+        logo = RestaurantLogo(
+            restaurant_id=ctx.restaurant_id,
+            content_type=content_type,
+            image_data=image_data,
+        )
+        db.add(logo)
+    else:
+        logo.content_type = content_type
+        logo.image_data = image_data
+        logo.updated_at = utcnow()
+
+    restaurant = db.get(Restaurant, ctx.restaurant_id)
+    db.flush()
+    logo_url = (
+        f"{str(request.base_url).rstrip('/')}/api/v1/media/{logo.id}"
+        f"?v={int(logo.updated_at.timestamp() * 1_000_000)}"
+    )
+    restaurant.logo_url = logo_url
+    db.commit()
+    return {"logo_url": logo_url}
 
 
 @router.put("/wifi")

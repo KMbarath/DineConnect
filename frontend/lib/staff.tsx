@@ -23,7 +23,7 @@ export function beep(kind: "new" | "soft" = "new") {
     o.start(); o.stop(audio.currentTime + 0.7);
   } catch {}
 }
-const LOUD = new Set(["activation_requested", "order_placed", "service_requested", "bill_requested", "payment_completed", "order_cancel_requested"]);
+const LOUD = new Set(["activation_requested", "order_placed", "customer_order_placed", "customer_order_cancelled", "service_requested", "bill_requested", "payment_completed", "order_cancel_requested"]);
 
 export function StaffProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();

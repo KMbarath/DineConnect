@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { BarChart3, Bell, BookOpen, ChefHat, ClipboardList, CreditCard, HandPlatter, LayoutGrid, LogOut, Menu, Package, Receipt, Settings, Table2, Tags, Users, Volume2, VolumeX, X, type LucideIcon } from "lucide-react";
+import { BarChart3, Bell, BookOpen, CalendarDays, ChefHat, ClipboardList, CreditCard, HandPlatter, LayoutGrid, LogOut, Menu, Package, Receipt, Settings, Table2, Tags, Users, Volume2, VolumeX, X, type LucideIcon } from "lucide-react";
 import { StaffProvider, useStaff } from "@/lib/staff";
 import { cn, timeAgo } from "@/lib/utils";
 
@@ -21,6 +21,7 @@ const WORKSPACE_NAV: WorkspaceItem[] = [
   { href: "/staff/sessions", label: "Sessions", icon: Users, roles: ["owner", "manager", "waiter"], section: "operations" },
   { href: "/staff/service-requests", label: "Requests", icon: HandPlatter, roles: ["owner", "manager", "waiter"], section: "operations" },
   { href: "/staff/billing", label: "Billing", icon: Receipt, roles: ["owner", "manager", "waiter"], section: "operations" },
+  { href: "/staff/customer-service", label: "Online orders", icon: CalendarDays, roles: ["manager"], section: "operations" },
   { href: "/staff/menu", label: "Menu", icon: BookOpen, roles: ["owner", "manager", "waiter", "kitchen"], section: "operations" },
   { href: "/staff/tables", label: "Tables & QR", icon: Table2, roles: ["owner", "manager", "waiter"], section: "operations" },
   { href: "/staff/inventory", label: "Inventory", icon: Package, roles: ["owner", "manager", "kitchen"], section: "operations" },
@@ -29,6 +30,7 @@ const WORKSPACE_NAV: WorkspaceItem[] = [
   { href: "/staff/categories", label: "Categories", icon: Tags, roles: ["owner"], section: "management" },
   { href: "/staff/analytics", label: "Analytics", icon: BarChart3, roles: ["owner"], section: "management" },
   { href: "/owner/payments", label: "Payments", icon: CreditCard, roles: ["owner"], section: "management" },
+  { href: "/owner/customer-service", label: "Online orders", icon: CalendarDays, roles: ["owner"], section: "management" },
   { href: "/staff/settings", label: "Settings", icon: Settings, roles: ["owner"], section: "management" },
 ];
 

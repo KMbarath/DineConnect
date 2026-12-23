@@ -21,6 +21,16 @@ class Restaurant(Base, IdMixin, TimeMixin, SoftDeleteMixin):
     is_active: Mapped[bool] = mapped_column(default=True)
 
 
+class RestaurantLogo(Base, IdMixin, TimeMixin, TenantMixin):
+    __tablename__ = "restaurant_logos"
+    __table_args__ = (
+        sa.UniqueConstraint("restaurant_id", name="uq_restaurant_logo_restaurant"),
+    )
+
+    content_type: Mapped[str] = mapped_column(sa.String(32))
+    image_data: Mapped[bytes] = mapped_column(sa.LargeBinary)
+
+
 class User(Base, IdMixin, TimeMixin, SoftDeleteMixin):
     __tablename__ = "users"
     email: Mapped[str] = mapped_column(sa.String(320), unique=True, index=True)

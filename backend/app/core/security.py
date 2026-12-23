@@ -50,6 +50,13 @@ def create_guest_token(guest_id, session_id, restaurant_id, table_id) -> str:
     )
 
 
+def create_customer_token(customer_id, restaurant_id) -> str:
+    return _encode(
+        {"typ": "customer", "sub": str(customer_id), "rid": str(restaurant_id)},
+        timedelta(days=7),
+    )
+
+
 def generate_code(length: int) -> str:
     """Cryptographically secure numeric one-time code."""
     return "".join(secrets.choice("0123456789") for _ in range(length))

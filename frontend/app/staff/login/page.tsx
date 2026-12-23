@@ -7,7 +7,7 @@ import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ArrowLeft, ArrowRight, Crown, LockKeyhole, UtensilsCrossed } from "lucide-react";
 import { request, saveStaff } from "@/lib/api";
-import { Button, FieldError, Input, Label } from "@/components/ui";
+import { Button, FieldError, Input, Label, PasswordInput } from "@/components/ui";
 
 const schema = z.object({ email: z.string().email("Enter a valid email"), password: z.string().min(1, "Enter your password") });
 
@@ -83,7 +83,7 @@ export default function Login() {
               </div>
               <div>
                 <Label htmlFor="p" className="mb-2 text-[13px] text-[#37362F]">Password</Label>
-                <Input id="p" type="password" autoComplete="current-password" placeholder="Enter your password" className="min-h-12 rounded-xl border-[#DED7C8] bg-white px-4 focus:border-[#9A7427] focus:ring-2 focus:ring-[#C9A858]/20" {...f.register("password")} />
+                <PasswordInput id="p" autoComplete="current-password" placeholder="Enter your password" className="min-h-12 rounded-xl border-[#DED7C8] bg-white px-4 focus:border-[#9A7427] focus:ring-2 focus:ring-[#C9A858]/20" {...f.register("password")} />
                 <FieldError msg={f.formState.errors.password?.message} />
               </div>
               {err && <p role="alert" className="rounded-xl border border-[#E9C9BE] bg-[#FBEDE9] p-3 text-sm text-danger">{err}</p>}
