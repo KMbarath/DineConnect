@@ -87,7 +87,7 @@ def get_table(table_id: uuid.UUID, q: str | None = Query(default=None, descripti
 @router.post("/tables/{table_id}/activation-request", status_code=201)
 def activation_request(table_id: uuid.UUID, body: ActivationIn, request: Request, db: Session = Depends(get_db)):
     t = _table_or_404(db, table_id)
-    sess, host, token = svc.request_activation(db, t, body.display_name, client_ip(request))
+    sess, host, token = svc.request_activation(db, t, body.display_name, client_ip(request), body.party_size)
     return {"session_id": str(sess.id), "guest_id": str(host.id), "token": token, "status": sess.status}
 
 
@@ -106,7 +106,9 @@ def get_session(session_id: uuid.UUID, ctx: GuestCtx = Depends(current_guest_any
     t = db.get(RestaurantTable, s.table_id)
     r = db.get(Restaurant, s.restaurant_id)
     guests = db.scalars(select(SessionGuest).where(SessionGuest.session_id == s.id, SessionGuest.removed_at.is_(None))).all()
-    return {"id": str(s.id), "status": s.status, "table": {"id": str(t.id), "number": t.number}, "restaurant": restaurant_out(r),
+    return {"id": str(s.id), "status": s.status, "party_size": s.party_size,
+            "tables": svc.assigned_tables(db, s),
+            "table": {"id": str(t.id), "number": t.number}, "restaurant": restaurant_out(r),
             "me": {"id": str(ctx.guest.id), "name": ctx.guest.display_name, "role": ctx.guest.role},
             "guests": [{"id": str(g.id), "name": g.display_name, "role": g.role} for g in guests],
             "activated_at": s.activated_at.isoformat() if s.activated_at else None}
@@ -153,7 +155,7 @@ def approve_session(table_id: uuid.UUID, body: ApproveIn, ctx: StaffCtx = Depend
     if not body.approve:
         svc.reject(db, sess, ctx.user.id)
         return {"status": "rejected"}
-    code, ttl = svc.approve(db, sess, t, ctx.user.id)
+    code, ttl = svc.approve(db, sess, t, ctx.user.id, body.table_ids)
     return {"status": "active", "session_id": str(sess.id), "code": code, "expires_in_seconds": ttl}
 
 

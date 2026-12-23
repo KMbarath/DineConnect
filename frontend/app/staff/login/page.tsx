@@ -97,7 +97,9 @@ export default function Login() {
               Secure access for your restaurant team
             </div>
           </div>
-          <p className="mt-4 text-center text-xs leading-5 text-[#8A8376] sm:mt-6">Need access? Contact your restaurant owner.</p>
+          <p className="mt-4 text-center text-xs leading-5 text-[#8A8376] sm:mt-6">
+            Need access? Contact your restaurant owner, or <Link href="/staff/signup" className="font-medium underline">create a restaurant account</Link>.
+          </p>
         </div>
       </section>
     </main>

@@ -3,5 +3,13 @@ import { Suspense } from "react";
 import { OnlineAuthForm } from "@/components/customer/online-auth-form";
 
 export default function CustomerLoginPage() {
-  return <main className="min-h-[calc(100dvh-4rem)] px-4 py-8"><Suspense fallback={<div className="mx-auto h-96 max-w-md animate-pulse rounded-3xl bg-line/50" />}><OnlineAuthForm mode="login" /></Suspense></main>;
+  return (
+    <main className="relative isolate flex min-h-[calc(100dvh-4rem)] items-center overflow-hidden bg-[#F5F0E7] px-4 py-5 sm:px-6 sm:py-12">
+      <div aria-hidden="true" className="pointer-events-none absolute -right-36 top-12 -z-10 h-96 w-96 rounded-full bg-[#D9C58F]/20 blur-3xl" />
+      <div aria-hidden="true" className="pointer-events-none absolute -bottom-40 -left-36 -z-10 h-96 w-96 rounded-full bg-[#DCE8D9]/70 blur-3xl" />
+      <Suspense fallback={<div className="mx-auto h-[34rem] w-full max-w-6xl animate-pulse rounded-[2rem] bg-line/50" />}>
+        <OnlineAuthForm mode="login" />
+      </Suspense>
+    </main>
+  );
 }

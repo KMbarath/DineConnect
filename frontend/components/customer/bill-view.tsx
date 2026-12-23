@@ -8,7 +8,7 @@ export function BillView({ bill }: { bill: any }) {
   rows.push(["Taxes", bill.tax]);
   return (
     <Card className="overflow-hidden">
-      <div className="border-b border-line bg-forest-soft p-4"><p className="font-display text-lg">{bill.restaurant_name}</p><p className="text-sm text-muted">Table {String(bill.table_number).padStart(2, "0")} · Orders {bill.orders.join(", ")}</p>{bill.receipt_number && <p className="mt-1 text-xs text-muted">Receipt {bill.receipt_number}</p>}</div>
+      <div className="border-b border-line bg-forest-soft p-4"><p className="font-display text-lg">{bill.restaurant_name}</p><p className="text-sm text-muted">{bill.table_numbers?.length > 1 ? `Tables ${bill.table_numbers.map((number: number) => String(number).padStart(2, "0")).join(", ")}` : `Table ${String(bill.table_number).padStart(2, "0")}`} · Orders {bill.orders.join(", ")}</p>{bill.receipt_number && <p className="mt-1 text-xs text-muted">Receipt {bill.receipt_number}</p>}</div>
       <ul className="divide-y divide-line text-sm">{bill.items.map((i: any, n: number) => <li key={n} className="flex justify-between gap-3 px-4 py-2"><span>{i.quantity} × {i.name}<span className="block text-xs text-muted">{money(i.unit_price)} each · {i.order_number}</span></span><span>{money(i.line_total)}</span></li>)}</ul>
       <div className="space-y-1 border-t border-line p-4 text-sm">
         {rows.map(([l, v]) => <div key={l} className="flex justify-between"><span className="text-muted">{l}</span><span>{v.startsWith("-") ? `− ${money(v.slice(1))}` : money(v)}</span></div>)}

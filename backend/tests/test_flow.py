@@ -137,6 +137,33 @@ def test_restaurant_logo_upload_rejects_images_over_two_megabytes(client, owner)
     assert response.json()["error"]["code"] == "logo_too_large"
 
 
+def test_staff_request_counts_and_persistent_notifications(client, owner, table_ids):
+    response = client.post(
+        f"{API}/tables/{table_ids[6]}/activation-request",
+        json={"display_name": "Notification Guest"},
+    )
+    assert response.status_code == 201, response.text
+
+    counts = client.get(f"{API}/staff/request-counts", headers=owner)
+    assert counts.status_code == 200
+    assert counts.json()["pending_sessions"] >= 1
+
+    notifications = client.get(f"{API}/staff/notifications", headers=owner)
+    assert notifications.status_code == 200
+    notification = next(
+        item for item in notifications.json()["data"]
+        if item["type"] == "activation_requested"
+        and "Notification Guest" in item["title"]
+    )
+    assert notification["read_at"] is None
+
+    marked = client.post(f"{API}/staff/notifications/read", headers=owner)
+    assert marked.status_code == 200
+    refreshed = client.get(f"{API}/staff/notifications", headers=owner).json()["data"]
+    read_notification = next(item for item in refreshed if item["id"] == notification["id"])
+    assert read_notification["read_at"] is not None
+
+
 def test_owner_deletion_revokes_staff_access_and_allows_account_recreation(client, owner, db):
     email = "delete-test-waiter@example.com"
     created = client.post(f"{API}/manage/staff", headers=owner, json={
@@ -232,6 +259,76 @@ def test_activation_approval_and_join(client, waiter, table_ids, db):
     assert client.post(f"{API}/sessions/{sid}/claim-code", headers=host).status_code == 404
     g = join(client, t, code, "Guest B")
     assert client.get(f"{API}/sessions/{sid}", headers=g).json()["guests"].__len__() == 2
+
+
+def test_party_can_share_one_order_across_multiple_tables(client, waiter, table_ids, dishes, db):
+    first_table = table_ids[5]
+    second_table = table_ids[6]
+    request = client.post(
+        f"{API}/tables/{first_table}/activation-request",
+        json={"display_name": "Asha", "party_size": 6},
+    )
+    assert request.status_code == 201, request.text
+    session_id = request.json()["session_id"]
+    host = {"Authorization": f"Bearer {request.json()['token']}"}
+
+    insufficient = client.post(
+        f"{API}/tables/{first_table}/approve-session",
+        json={"approve": True, "session_id": session_id, "table_ids": [first_table]},
+        headers=waiter,
+    )
+    assert insufficient.status_code == 409
+    assert insufficient.json()["error"]["code"] == "insufficient_seats"
+
+    approved = client.post(
+        f"{API}/tables/{first_table}/approve-session",
+        json={"approve": True, "session_id": session_id, "table_ids": [first_table, second_table]},
+        headers=waiter,
+    )
+    assert approved.status_code == 200, approved.text
+
+    qr = db.scalar(select(TableQRCode).where(
+        TableQRCode.table_id == uuid.UUID(second_table),
+        TableQRCode.is_active.is_(True),
+    ))
+    table_response = client.get(f"{API}/tables/{second_table}", params={"q": qr.token})
+    assert table_response.status_code == 200, table_response.text
+    assert table_response.json()["session_state"] == "active"
+    guest = join(client, second_table, approved.json()["code"], "Asha's guest")
+    session = client.get(f"{API}/sessions/{session_id}", headers=guest).json()
+    assert session["id"] == session_id
+    assert session["party_size"] == 6
+    assert [table["seats_allocated"] for table in session["tables"]] == [4, 2]
+
+    for guest_number in range(2, 6):
+        join(client, second_table, approved.json()["code"], f"Guest {guest_number}")
+    full_party = client.post(f"{API}/sessions/join", json={
+        "table_id": second_table,
+        "code": approved.json()["code"],
+        "display_name": "Guest 6",
+    })
+    assert full_party.status_code == 409
+    assert full_party.json()["error"]["code"] == "party_full"
+
+    assert add(client, host, session_id, dishes["Veg Burger"]).status_code == 201
+    host_cart = client.get(f"{API}/sessions/{session_id}/cart", headers=host).json()
+    guest_cart = client.get(f"{API}/sessions/{session_id}/cart", headers=guest).json()
+    assert guest_cart["id"] == host_cart["id"]
+    assert [item["name"] for item in guest_cart["items"]] == ["Veg Burger"]
+    placed = client.post(f"{API}/sessions/{session_id}/orders", json={}, headers=host)
+    assert placed.status_code == 201, placed.text
+    bill = client.post(f"{API}/sessions/{session_id}/bill", headers=host)
+    assert bill.status_code == 200, bill.text
+    shared_bill = client.get(f"{API}/sessions/{session_id}/bill", headers=guest).json()
+    assert shared_bill["id"] == bill.json()["id"]
+    assert shared_bill["table_numbers"] == [5, 6]
+
+    floor = client.get(f"{API}/staff/floor", headers=waiter).json()["data"]
+    first_floor_table = next(row for row in floor if row["id"] == first_table)
+    second_floor_table = next(row for row in floor if row["id"] == second_table)
+    assert first_floor_table["seats_filled"] == 4
+    assert second_floor_table["seats_filled"] == 2
+    assert first_floor_table["sessions"][0]["tables"] == second_floor_table["sessions"][0]["tables"]
 
 
 def test_owner_can_view_sessions_but_only_staff_can_manage_access(client, owner, waiter, table_ids):

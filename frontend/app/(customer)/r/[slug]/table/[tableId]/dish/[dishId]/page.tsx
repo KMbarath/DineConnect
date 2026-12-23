@@ -1,25 +1,25 @@
 "use client";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Clock } from "lucide-react";
 import { request } from "@/lib/api";
 import { useTable } from "@/components/customer/session-context";
 import { AddToCartSheet, DishCard, DishImage, Spice, VegMark } from "@/components/menu/menu-view";
-import { Badge, Button, ErrorNote, Skeleton, useToast } from "@/components/ui";
+import { Badge, Button, ErrorNote, Skeleton } from "@/components/ui";
 import { money } from "@/lib/utils";
 
 export default function DishPage() {
   const { dishId } = useParams<{ dishId: string }>();
   const { slug, base, guest } = useTable();
-  const toast = useToast();
+  const router = useRouter();
   const [adding, setAdding] = useState<any>(null);
   const q = useQuery({ queryKey: ["dish", dishId], queryFn: () => request(`/menu/items/${dishId}?restaurant=${slug}`) });
   if (q.isLoading) return <div className="space-y-3 p-4"><Skeleton className="h-64" /><Skeleton className="h-8 w-1/2" /><Skeleton className="h-20" /></div>;
   if (q.error) return <div className="p-4"><ErrorNote error={q.error} retry={() => q.refetch()} /></div>;
   const d = q.data;
-  const onAdd = (x: any) => guest ? setAdding(x) : toast("Request ordering access first.", "info");
+  const onAdd = (x: any) => guest ? setAdding(x) : router.push(`${base}/session/activate`);
   return (
     <main>
       <div className="relative"><DishImage d={d} className="h-72 w-full" /><Link href={`${base}/menu`} aria-label="Back to menu" className="absolute left-4 top-4 flex h-11 w-11 items-center justify-center rounded-full bg-card shadow-soft"><ArrowLeft size={20} /></Link></div>

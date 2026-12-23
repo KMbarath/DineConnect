@@ -1,7 +1,7 @@
 import uuid
 from datetime import timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -9,7 +9,7 @@ from app.core.ephemeral import store
 from app.core.errors import AppError
 from app.core.security import create_guest_token, generate_code, hash_code
 from app.models import (OPEN_STATUSES, Restaurant, RestaurantTable, ServiceRequest, SessionAccessCode,
-                        SessionGuest, TableSession)
+                        SessionGuest, SessionTableAllocation, TableSession)
 from app.models.base import utcnow
 from app.services import events
 from app.services.pricing import get_settings_row
@@ -18,9 +18,30 @@ from app.services.pricing import get_settings_row
 def open_sessions_for_table(db: Session, table_id) -> list[TableSession]:
     return list(db.scalars(
         select(TableSession)
-        .where(TableSession.table_id == table_id, TableSession.status.in_(OPEN_STATUSES))
+        .where(
+            TableSession.status.in_(OPEN_STATUSES),
+            or_(
+                TableSession.table_id == table_id,
+                TableSession.id.in_(
+                    select(SessionTableAllocation.session_id).where(SessionTableAllocation.table_id == table_id)
+                ),
+            ),
+        )
         .order_by(TableSession.created_at.desc())
     ).all())
+
+
+def assigned_tables(db: Session, sess: TableSession) -> list[dict]:
+    rows = db.execute(
+        select(RestaurantTable, SessionTableAllocation.seats_allocated)
+        .join(SessionTableAllocation, SessionTableAllocation.table_id == RestaurantTable.id)
+        .where(SessionTableAllocation.session_id == sess.id)
+        .order_by(RestaurantTable.number)
+    ).all()
+    return [
+        {"id": str(table.id), "number": table.number, "seats_allocated": seats}
+        for table, seats in rows
+    ]
 
 
 def _lock_table(db: Session, table: RestaurantTable) -> RestaurantTable:
@@ -30,35 +51,58 @@ def _lock_table(db: Session, table: RestaurantTable) -> RestaurantTable:
     return locked
 
 
-def _ensure_seat_available(db: Session, table: RestaurantTable):
-    occupied = db.scalar(
-        select(func.count(SessionGuest.id))
-        .join(TableSession, SessionGuest.session_id == TableSession.id)
-        .where(
-            TableSession.table_id == table.id,
-            TableSession.status.in_(OPEN_STATUSES),
-            SessionGuest.removed_at.is_(None),
-        )
-    ) or 0
-    if occupied >= table.capacity:
+def _available_seats(db: Session, table: RestaurantTable, exclude_session_id=None) -> int:
+    stmt = (
+        select(func.coalesce(func.sum(SessionTableAllocation.seats_allocated), 0))
+        .join(TableSession, TableSession.id == SessionTableAllocation.session_id)
+        .where(TableSession.status.in_(OPEN_STATUSES), SessionTableAllocation.table_id == table.id)
+    )
+    if exclude_session_id:
+        stmt = stmt.where(TableSession.id != exclude_session_id)
+    occupied = db.scalar(stmt) or 0
+    return max(0, table.capacity - occupied)
+
+
+def _ensure_seat_available(db: Session, table: RestaurantTable, needed: int = 1) -> int:
+    available = _available_seats(db, table)
+    if available < needed:
         raise AppError(
             409,
             "table_full",
             "This table is at capacity. A seat will be available when a party has paid and its session has ended.",
-            {"capacity": table.capacity, "occupied": occupied},
+            {"capacity": table.capacity, "available": available},
         )
+    return available
 
 
-def request_activation(db: Session, table: RestaurantTable, display_name: str, ip: str):
+def request_activation(db: Session, table: RestaurantTable, display_name: str, ip: str, party_size: int | None = None):
     cfg = get_settings()
     # Throttle spammy activation requests per device-IP + table.
     if store.incr(f"act:{table.id}:{ip}", 600) > 5:
         raise AppError(429, "too_many_requests", "Too many requests. Please ask your waiter for help.")
     table = _lock_table(db, table)
-    _ensure_seat_available(db, table)
+    available = _ensure_seat_available(db, table)
+    if party_size is not None:
+        total_capacity = db.scalar(
+            select(func.coalesce(func.sum(RestaurantTable.capacity), 0)).where(
+                RestaurantTable.restaurant_id == table.restaurant_id,
+                RestaurantTable.deleted_at.is_(None),
+                RestaurantTable.is_active.is_(True),
+            )
+        ) or 0
+        if party_size > total_capacity:
+            raise AppError(409, "party_too_large", "This party is larger than the restaurant's total seating capacity.")
     now = utcnow()
-    sess = TableSession(restaurant_id=table.restaurant_id, table_id=table.id, status="pending", last_activity_at=now)
+    sess = TableSession(
+        restaurant_id=table.restaurant_id, table_id=table.id, party_size=party_size,
+        status="pending", last_activity_at=now,
+    )
     db.add(sess)
+    db.flush()
+    db.add(SessionTableAllocation(
+        restaurant_id=table.restaurant_id, session_id=sess.id, table_id=table.id,
+        seats_allocated=min(party_size or 1, available),
+    ))
     db.flush()
     host = SessionGuest(restaurant_id=table.restaurant_id, session_id=sess.id, display_name=display_name or "Host", role="host")
     db.add(host)
@@ -67,7 +111,8 @@ def request_activation(db: Session, table: RestaurantTable, display_name: str, i
     events.audit(db, "session.activation_requested", restaurant_id=table.restaurant_id, actor_type="guest", actor_id=host.id, entity="table_session", entity_id=sess.id, ip=ip)
     events.staff(db, table.restaurant_id, "activation_requested",
                  {"session_id": str(sess.id), "table_id": str(table.id), "table_number": table.number,
-                  "host_name": host.display_name, "requested_at": now.isoformat()},
+                  "host_name": host.display_name, "party_size": party_size,
+                  "requested_at": now.isoformat()},
                  title=f"Table {table.number:02d} · {host.display_name}'s party is requesting access.")
     db.commit()
     token = create_guest_token(host.id, sess.id, table.restaurant_id, table.id)
@@ -79,12 +124,21 @@ def _issue_code(db: Session, sess: TableSession) -> tuple[str, SessionAccessCode
     length = max(4, min(10, rs.session_code_length))
     # revoke every previous code for this session
     db.execute(update(SessionAccessCode).where(SessionAccessCode.session_id == sess.id, SessionAccessCode.revoked_at.is_(None)).values(revoked_at=utcnow()))
+    session_table_ids = db.scalars(
+        select(SessionTableAllocation.table_id).where(SessionTableAllocation.session_id == sess.id)
+    ).all()
+    if not session_table_ids:
+        session_table_ids = [sess.table_id]
     other_session_ids = db.scalars(
-        select(TableSession.id).where(
-            TableSession.table_id == sess.table_id,
+        select(SessionTableAllocation.session_id)
+        .join(TableSession, TableSession.id == SessionTableAllocation.session_id)
+        .where(
+            SessionTableAllocation.table_id.in_(session_table_ids),
+            SessionTableAllocation.session_id != sess.id,
             TableSession.id != sess.id,
             TableSession.status.in_(("active", "bill_requested")),
         )
+        .distinct()
     ).all()
     existing_codes = db.scalars(
         select(SessionAccessCode).where(
@@ -105,9 +159,90 @@ def _issue_code(db: Session, sess: TableSession) -> tuple[str, SessionAccessCode
     return code, row
 
 
-def approve(db: Session, sess: TableSession, table: RestaurantTable, staff_user_id) -> tuple[str, int]:
+def approve(
+    db: Session,
+    sess: TableSession,
+    table: RestaurantTable,
+    staff_user_id,
+    table_ids: list[uuid.UUID] | None = None,
+) -> tuple[str, int]:
+    locked_session = db.scalar(
+        select(TableSession).where(TableSession.id == sess.id).with_for_update()
+    )
+    if not locked_session or locked_session.restaurant_id != sess.restaurant_id:
+        raise AppError(404, "not_found", "Session not found.")
+    sess = locked_session
     if sess.status != "pending":
         raise AppError(409, "not_pending", "This request was already handled.")
+    if table.id != sess.table_id or table.restaurant_id != sess.restaurant_id:
+        raise AppError(404, "not_found", "Session not found.")
+    requested_ids = table_ids or [sess.table_id]
+    if len(set(requested_ids)) != len(requested_ids) or sess.table_id not in requested_ids:
+        raise AppError(422, "invalid_table_allocation", "Include the party's original table once in the table selection.")
+    ordered_ids = [sess.table_id] + [table_id for table_id in requested_ids if table_id != sess.table_id]
+    locked_tables = db.scalars(
+        select(RestaurantTable)
+        .where(RestaurantTable.id.in_(ordered_ids))
+        .order_by(RestaurantTable.id)
+        .with_for_update()
+    ).all()
+    tables_by_id = {row.id: row for row in locked_tables}
+    if len(tables_by_id) != len(ordered_ids) or any(
+        row.restaurant_id != sess.restaurant_id or row.deleted_at or not row.is_active
+        for row in locked_tables
+    ):
+        raise AppError(404, "table_not_found", "One or more selected tables are unavailable.")
+    locked_session = db.scalar(
+        select(TableSession).where(TableSession.id == sess.id).with_for_update()
+    )
+    if not locked_session or locked_session.restaurant_id != sess.restaurant_id:
+        raise AppError(404, "not_found", "Session not found.")
+    sess = locked_session
+    if sess.status != "pending":
+        raise AppError(409, "not_pending", "This request was already handled.")
+    occupied_rows = db.execute(
+        select(SessionTableAllocation.table_id, func.sum(SessionTableAllocation.seats_allocated))
+        .join(TableSession, TableSession.id == SessionTableAllocation.session_id)
+        .where(
+            SessionTableAllocation.table_id.in_(ordered_ids),
+            TableSession.status.in_(OPEN_STATUSES),
+            TableSession.id != sess.id,
+        )
+        .group_by(SessionTableAllocation.table_id)
+    ).all()
+    occupied = {table_id: seats for table_id, seats in occupied_rows}
+    available = {
+        table_id: max(0, tables_by_id[table_id].capacity - occupied.get(table_id, 0))
+        for table_id in ordered_ids
+    }
+    if sess.party_size is not None:
+        required_seats = sess.party_size
+    else:
+        required_seats = db.scalar(
+            select(func.count(SessionGuest.id)).where(
+                SessionGuest.session_id == sess.id, SessionGuest.removed_at.is_(None)
+            )
+        ) or 1
+    if sum(available.values()) < required_seats:
+        raise AppError(
+            409,
+            "insufficient_seats",
+            f"The selected tables have {sum(available.values())} available seats, but this party needs {required_seats}.",
+            {"party_size": required_seats, "available_seats": sum(available.values())},
+        )
+    db.execute(delete(SessionTableAllocation).where(SessionTableAllocation.session_id == sess.id))
+    remaining = required_seats
+    for table_id in ordered_ids:
+        seats = min(available[table_id], remaining)
+        if seats:
+            db.add(SessionTableAllocation(
+                restaurant_id=sess.restaurant_id, session_id=sess.id,
+                table_id=table_id, seats_allocated=seats,
+            ))
+            remaining -= seats
+        if remaining == 0:
+            break
+    db.flush()
     sess.status = "active"
     sess.activated_at = utcnow()
     sess.last_activity_at = utcnow()
@@ -118,7 +253,10 @@ def approve(db: Session, sess: TableSession, table: RestaurantTable, staff_user_
     store.set(f"claim:{sess.id}", code, ttl)
     events.audit(db, "session.approved", restaurant_id=sess.restaurant_id, actor_type="staff", actor_id=staff_user_id, entity="table_session", entity_id=sess.id)
     events.session(db, sess.restaurant_id, sess.id, "activation_approved", {"session_id": str(sess.id)}, title="Ordering is open for your table.")
-    events.staff(db, sess.restaurant_id, "session_activated", {"session_id": str(sess.id), "table_id": str(table.id), "table_number": table.number})
+    events.staff(db, sess.restaurant_id, "session_activated", {
+        "session_id": str(sess.id), "table_id": str(table.id), "table_number": table.number,
+        "party_size": sess.party_size, "tables": assigned_tables(db, sess),
+    })
     db.commit()
     return code, ttl
 
@@ -158,12 +296,8 @@ def join(db: Session, table: RestaurantTable, code: str, display_name: str, ip: 
             raise AppError(429, "locked_out", "Too many incorrect codes. Try again in a few minutes or ask your waiter.", {"retry_after_seconds": store.ttl(key) or lock_s})
     import hmac as _h
 
-    active_sessions = db.scalars(
-        select(TableSession).where(
-            TableSession.table_id == table.id,
-            TableSession.status.in_(("active", "bill_requested")),
-        )
-    ).all()
+    active_sessions = open_sessions_for_table(db, table.id)
+    active_sessions = [row for row in active_sessions if row.status in ("active", "bill_requested")]
     session_by_id = {sess.id: sess for sess in active_sessions}
     rows = db.scalars(
         select(SessionAccessCode).where(
@@ -188,7 +322,30 @@ def join(db: Session, table: RestaurantTable, code: str, display_name: str, ip: 
         msg = "That code isn't right or has expired." + (f" {left} attempt{'s' if left != 1 else ''} left." if left else " Joining is paused for a few minutes.")
         raise AppError(401, "invalid_code", msg, {"attempts_left": left})
     sess = matches[0]
-    _ensure_seat_available(db, table)
+    locked_session = db.scalar(
+        select(TableSession).where(TableSession.id == sess.id).with_for_update()
+    )
+    if not locked_session or locked_session.status not in ("active", "bill_requested"):
+        raise AppError(409, "not_active", "This party is no longer accepting guests.")
+    sess = locked_session
+    guest_count = db.scalar(
+        select(func.count(SessionGuest.id)).where(
+            SessionGuest.session_id == sess.id, SessionGuest.removed_at.is_(None)
+        )
+    ) or 0
+    if sess.party_size is not None and guest_count >= sess.party_size:
+        raise AppError(409, "party_full", "This party has reached its declared guest count.")
+    if sess.party_size is None:
+        _ensure_seat_available(db, table)
+        allocation = db.scalar(
+            select(SessionTableAllocation).where(
+                SessionTableAllocation.session_id == sess.id,
+                SessionTableAllocation.table_id == table.id,
+            )
+        )
+        if allocation is None:
+            raise AppError(409, "table_not_assigned", "This table is not assigned to that party.")
+        allocation.seats_allocated += 1
     store.delete(ipkey)
     guest = SessionGuest(restaurant_id=sess.restaurant_id, session_id=sess.id, display_name=display_name or "Guest", role="guest")
     db.add(guest)

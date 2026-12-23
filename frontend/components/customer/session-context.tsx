@@ -59,7 +59,7 @@ export function TableProvider({ children }: { children: React.ReactNode }) {
       case "cart_item_added": if (data.by_guest_id !== guest?.guestId) toast(`${data.by} added ${data.quantity} × ${data.name}`); break;
       case "cart_item_removed": if (data.by_guest_id !== guest?.guestId) toast(`${data.by} removed ${data.name}`); break;
       case "guest_joined": toast(data.title); qc.invalidateQueries({ queryKey: ["session"] }); break;
-      case "activation_approved": setStatus("active"); toast(data.title, "success"); qc.invalidateQueries({ queryKey: ["session"] }); break;
+      case "activation_approved": setStatus("active"); toast(data.title, "success"); qc.invalidateQueries({ queryKey: ["session"] }); qc.invalidateQueries({ queryKey: ["session-details", guest?.sessionId] }); break;
       case "activation_rejected": toast(data.title, "error"); leave(); router.replace(base); break;
       case "order_placed": case "order_accepted": case "order_preparing": case "order_ready": case "order_served": case "order_cancelled":
         qc.invalidateQueries({ queryKey: ["orders"] }); if (data.title) toast(data.title, event === "order_ready" ? "success" : "info"); break;

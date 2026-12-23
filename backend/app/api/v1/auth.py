@@ -1,18 +1,20 @@
+import re
 import uuid
 from datetime import datetime, timezone
 
 import jwt
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import StaffCtx, client_ip, current_staff
 from app.core.ephemeral import store
 from app.core.errors import AppError
-from app.core.security import create_staff_tokens, decode_token, verify_password
+from app.core.security import create_staff_tokens, decode_token, hash_password, verify_password
 from app.database.session import get_db
-from app.models import Restaurant, RestaurantStaff, Role, User, UserRole
-from app.schemas.api import LoginIn, RefreshIn
+from app.models import Restaurant, RestaurantSettings, RestaurantStaff, Role, User, UserRole
+from app.schemas.api import LoginIn, OwnerSignupIn, RefreshIn
 from app.services import events
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -48,6 +50,61 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     db.commit()
     access, refresh = create_staff_tokens(user.id)
     return {"access_token": access, "refresh_token": refresh, "token_type": "bearer", "user": _me(db, user)}
+
+
+@router.post("/owner-signup", status_code=201)
+def owner_signup(body: OwnerSignupIn, request: Request, db: Session = Depends(get_db)):
+    ip = client_ip(request)
+    if store.incr(f"owner-signup:{ip}", 3600) > 5:
+        raise AppError(429, "too_many_requests", "Too many registration attempts. Try again in an hour.")
+
+    email = str(body.email).lower()
+    slug = re.sub(r"[^a-z0-9]+", "-", body.slug.lower()).strip("-")
+    if db.scalar(select(User.id).where(User.email == email)):
+        raise AppError(409, "email_taken", "An account with that email already exists.")
+    if db.scalar(select(Restaurant.id).where(Restaurant.slug == slug)):
+        raise AppError(409, "slug_taken", "That restaurant URL is already taken. Choose another URL name.")
+
+    owner_role = db.scalar(select(Role).where(Role.name == "owner"))
+    if owner_role is None:
+        raise AppError(503, "registration_unavailable", "Restaurant registration is temporarily unavailable.")
+
+    restaurant = Restaurant(
+        name=body.restaurant_name,
+        slug=slug,
+        fssai_number=body.fssai_number,
+        gstin=body.gstin,
+    )
+    owner = User(email=email, full_name=body.owner_name, password_hash=hash_password(body.password))
+    db.add_all([restaurant, owner])
+    try:
+        db.flush()
+        db.add(RestaurantSettings(restaurant_id=restaurant.id))
+        db.add(RestaurantStaff(restaurant_id=restaurant.id, user_id=owner.id, role_id=owner_role.id))
+        owner.last_login_at = datetime.now(timezone.utc)
+        events.audit(
+            db,
+            "restaurant.owner_signup",
+            restaurant_id=restaurant.id,
+            actor_type="staff",
+            actor_id=owner.id,
+            entity="restaurant",
+            entity_id=restaurant.id,
+        )
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise AppError(409, "registration_conflict", "That email or restaurant URL was just registered. Check the details and try again.")
+
+    access, refresh = create_staff_tokens(owner.id)
+    user = _me(db, owner)
+    return {
+        "access_token": access,
+        "refresh_token": refresh,
+        "token_type": "bearer",
+        "user": user,
+        "restaurant": {"id": str(restaurant.id), "slug": restaurant.slug},
+    }
 
 
 @router.post("/refresh")

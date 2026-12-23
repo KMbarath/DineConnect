@@ -9,7 +9,10 @@ import { request } from "@/lib/api";
 import { useTable } from "@/components/customer/session-context";
 import { Button, Card, FieldError, Input, Label, useToast } from "@/components/ui";
 
-const schema = z.object({ display_name: z.string().trim().min(1, "Tell us your name").max(60) });
+const schema = z.object({
+  display_name: z.string().trim().min(1, "Tell us your name").max(60),
+  party_size: z.coerce.number().int().min(1, "At least one guest is required").max(50, "For larger parties, please ask a waiter"),
+});
 
 export default function Activate() {
   const { tableId, base, guest, setGuest, call, sessionStatus } = useTable();
@@ -17,7 +20,7 @@ export default function Activate() {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [code, setCode] = useState<{ code: string } | null>(null);
-  const form = useForm<z.infer<typeof schema>>({ resolver: zodResolver(schema), defaultValues: { display_name: "" } });
+  const form = useForm<z.infer<typeof schema>>({ resolver: zodResolver(schema), defaultValues: { display_name: "", party_size: 1 } });
 
   // once approved, the host claims the one-time code (shown exactly once)
   useEffect(() => {
@@ -60,9 +63,10 @@ export default function Activate() {
   return (
     <main className="space-y-5 p-6">
       <h1 className="text-2xl">Request ordering access</h1>
-      <p className="text-muted">A waiter will approve your private party session. Other parties at this table will have separate carts and bills.</p>
+      <p className="text-muted">A waiter will approve your private party session. If your party needs more than one table, staff will assign tables before opening one shared order and bill.</p>
       <form onSubmit={submit} className="space-y-4" noValidate>
         <div><Label htmlFor="n">Your name</Label><Input id="n" placeholder="e.g. Priya" autoComplete="given-name" {...form.register("display_name")} /><FieldError msg={form.formState.errors.display_name?.message} /></div>
+        <div><Label htmlFor="party-size">People in your party</Label><Input id="party-size" type="number" min={1} max={50} {...form.register("party_size", { valueAsNumber: true })} /><FieldError msg={form.formState.errors.party_size?.message} /></div>
         <Button size="lg" className="w-full" loading={busy} type="submit">Send request</Button>
       </form>
     </main>

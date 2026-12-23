@@ -16,6 +16,8 @@ class Restaurant(Base, IdMixin, TimeMixin, SoftDeleteMixin):
     logo_url: Mapped[str | None] = mapped_column(sa.String(500))
     cover_url: Mapped[str | None] = mapped_column(sa.String(500))
     address: Mapped[str | None] = mapped_column(sa.String(500))
+    fssai_number: Mapped[str | None] = mapped_column(sa.String(14))
+    gstin: Mapped[str | None] = mapped_column(sa.String(15))
     currency: Mapped[str] = mapped_column(sa.String(3), default="INR")
     timezone: Mapped[str] = mapped_column(sa.String(64), default="Asia/Kolkata")
     is_active: Mapped[bool] = mapped_column(default=True)

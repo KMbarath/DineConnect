@@ -55,11 +55,16 @@ def refresh_bill(db: Session, sess: TableSession) -> Bill:
 def bill_view(db: Session, bill: Bill) -> dict:
     items = db.scalars(select(BillItem).where(BillItem.bill_id == bill.id).order_by(BillItem.order_number)).all()
     table = db.get(RestaurantTable, bill.table_id)
+    sess = db.get(TableSession, bill.session_id)
+    table_numbers = [row["number"] for row in sess_svc.assigned_tables(db, sess)] if sess else []
+    if not table_numbers and table:
+        table_numbers = [table.number]
     from app.models import Restaurant
 
     r = db.get(Restaurant, bill.restaurant_id)
     return {"id": str(bill.id), "session_id": str(bill.session_id), "status": bill.status, "restaurant_name": r.name, "currency": r.currency,
-            "table_number": table.number, "subtotal": str(bill.subtotal), "discount": str(bill.discount_amount), "service_charge": str(bill.service_charge),
+            "table_number": table.number, "table_numbers": table_numbers,
+            "subtotal": str(bill.subtotal), "discount": str(bill.discount_amount), "service_charge": str(bill.service_charge),
             "tax": str(bill.tax_amount), "total": str(bill.total), "amount_paid": str(bill.amount_paid), "amount_due": str(q(bill.total - bill.amount_paid)),
             "receipt_number": bill.receipt_number,
             "orders": sorted({i.order_number for i in items}),

@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.models import (Bill, CartItem, MenuItem, Order, OrderItem, OrderStatusHistory, RestaurantTable,
-                        SessionGuest, TableSession)
+                        SessionGuest, SessionTableAllocation, TableSession)
 from app.models.base import utcnow
 from app.services import cart as cart_svc
 from app.services import events
@@ -35,8 +35,17 @@ def order_view(db: Session, o: Order) -> dict:
     table = db.get(RestaurantTable, o.table_id)
     sess = db.get(TableSession, o.session_id)
     host = db.get(SessionGuest, sess.host_guest_id) if sess and sess.host_guest_id else None
+    table_numbers = db.scalars(
+        select(RestaurantTable.number)
+        .join(SessionTableAllocation, SessionTableAllocation.table_id == RestaurantTable.id)
+        .where(SessionTableAllocation.session_id == o.session_id)
+        .order_by(RestaurantTable.number)
+    ).all()
+    if not table_numbers and table:
+        table_numbers = [table.number]
     return {
         "id": str(o.id), "order_number": o.order_number, "table_id": str(o.table_id), "table_number": table.number if table else None,
+        "table_numbers": table_numbers,
         "session_id": str(o.session_id), "host_name": host.display_name if host else "Guest",
         "status": o.status, "subtotal": str(o.subtotal), "tax": str(o.tax_amount),
         "service_charge": str(o.service_charge), "discount": str(o.discount_amount), "total": str(o.total),
@@ -112,7 +121,8 @@ def place_order(db: Session, sess: TableSession, guest, idempotency_key: str | N
     sess.last_activity_at = utcnow()
     view = order_view(db, order)
     events.audit(db, "order.placed", restaurant_id=sess.restaurant_id, actor_type="guest", actor_id=guest.id, entity="order", entity_id=order.id)
-    events.staff(db, sess.restaurant_id, "order_placed", {"order": view}, title=f"New order {number}", body=f"Table {table.number:02d}")
+    table_labels = ", ".join(f"{number:02d}" for number in view["table_numbers"])
+    events.staff(db, sess.restaurant_id, "order_placed", {"order": view}, title=f"New order {number}", body=f"Table(s) {table_labels}")
     events.session(db, sess.restaurant_id, sess.id, "order_placed", {"order": view}, title=f"Order {number} sent to the kitchen.")
     events.session(db, sess.restaurant_id, sess.id, "cart_updated", {"cart": cart_svc.cart_view(db, cart)})
     db.commit()

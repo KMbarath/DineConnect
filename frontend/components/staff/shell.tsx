@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { BarChart3, Bell, BookOpen, CalendarDays, ChefHat, ClipboardList, CreditCard, HandPlatter, LayoutGrid, LogOut, Menu, Package, Receipt, Settings, Table2, Tags, Users, Volume2, VolumeX, X, type LucideIcon } from "lucide-react";
-import { StaffProvider, useStaff } from "@/lib/staff";
+import { StaffProvider, useStaff, type Feed, type StaffNotification } from "@/lib/staff";
 import { cn, timeAgo } from "@/lib/utils";
 
 type WorkspaceItem = {
@@ -34,7 +34,7 @@ const WORKSPACE_NAV: WorkspaceItem[] = [
   { href: "/staff/settings", label: "Settings", icon: Settings, roles: ["owner"], section: "management" },
 ];
 
-function NavigationSections({ items, path, onSelect }: { items: WorkspaceItem[]; path: string; onSelect?: () => void }) {
+function NavigationSections({ items, path, onSelect, alerts }: { items: WorkspaceItem[]; path: string; onSelect?: () => void; alerts: Record<string, boolean> }) {
   return (
     <div className="space-y-5">
       {(["operations", "management"] as const).map((section) => {
@@ -51,6 +51,7 @@ function NavigationSections({ items, path, onSelect }: { items: WorkspaceItem[];
                   <li key={item.href}>
                     <Link href={item.href} onClick={onSelect} aria-current={active ? "page" : undefined} className={cn("flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm transition-colors", active ? "bg-forest text-white" : "text-ink hover:bg-line/50")}>
                       <Icon size={19} aria-hidden="true" />{item.label}
+                      {alerts[item.href] && <><span aria-hidden="true" className="ml-auto h-2.5 w-2.5 rounded-full bg-danger" /><span className="sr-only">New request</span></>}
                     </Link>
                   </li>
                 );
@@ -64,7 +65,7 @@ function NavigationSections({ items, path, onSelect }: { items: WorkspaceItem[];
 }
 
 function Inner({ children }: { children: React.ReactNode }) {
-  const { me, restaurants, activeRestaurantId, connected, logout, feed, sound, setSound } = useStaff();
+  const { me, restaurants, activeRestaurantId, connected, logout, feed, sound, setSound, requestCounts, notifications, markNotificationsRead } = useStaff();
   const path = usePathname();
   const [moreOpen, setMoreOpen] = useState(false);
   const workspaceRole = me.role;
@@ -80,6 +81,15 @@ function Inner({ children }: { children: React.ReactNode }) {
   const primaryItems = primaryPaths.map((href) => items.find((item) => item.href === href)).filter((item): item is WorkspaceItem => Boolean(item));
   const primaryHrefs = new Set(primaryItems.map((item) => item.href));
   const moreItems = items.filter((item) => !primaryHrefs.has(item.href));
+  const alerts: Record<string, boolean> = {
+    "/staff/sessions": requestCounts.pending_sessions > 0,
+    "/staff/service-requests": requestCounts.service_requests > 0,
+    "/staff/orders": requestCounts.new_orders > 0,
+    "/staff/kitchen": requestCounts.new_orders > 0 || requestCounts.online_orders > 0,
+    "/staff/billing": requestCounts.bill_requests > 0,
+    "/staff/customer-service": requestCounts.online_orders > 0 || requestCounts.reservations > 0,
+    "/owner/customer-service": requestCounts.online_orders > 0 || requestCounts.reservations > 0,
+  };
 
   return (
     <div className="min-h-dvh lg:flex">
@@ -91,7 +101,7 @@ function Inner({ children }: { children: React.ReactNode }) {
             <p className="text-xs capitalize text-muted">{roleLabel} workspace</p>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-3 py-5">
-            <nav aria-label="Workspace pages"><NavigationSections items={items} path={path} /></nav>
+            <nav aria-label="Workspace pages"><NavigationSections items={items} path={path} alerts={alerts} /></nav>
           </div>
           <div className="border-t border-line p-3">
             <button onClick={logout} className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm text-muted hover:bg-line/50"><LogOut size={18} />Sign out</button>
@@ -111,7 +121,7 @@ function Inner({ children }: { children: React.ReactNode }) {
               <span className="hidden sm:inline">{connected ? "Live" : "Reconnecting…"}</span>
             </span>
             <button className="flex min-h-11 min-w-10 items-center justify-center rounded-xl hover:bg-line/50" aria-label={sound ? "Mute alerts" : "Unmute alerts"} aria-pressed={sound} onClick={() => setSound(!sound)}>{sound ? <Volume2 size={20} /> : <VolumeX size={20} />}</button>
-            <NotificationButton feed={feed} />
+            <NotificationButton feed={feed} notifications={notifications} markRead={markNotificationsRead} />
           </div>
         </header>
         <main className="min-w-0 p-3 sm:p-4 lg:p-6">{children}</main>
@@ -124,8 +134,9 @@ function Inner({ children }: { children: React.ReactNode }) {
             const active = path === item.href || path.startsWith(`${item.href}/`);
             return (
               <li key={item.href} className="min-w-0 flex-1">
-                <Link href={item.href} aria-current={active ? "page" : undefined} className={cn("flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 text-[11px]", active ? "font-semibold text-forest" : "text-muted")}>
+                <Link href={item.href} aria-current={active ? "page" : undefined} className={cn("relative flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 text-[11px]", active ? "font-semibold text-forest" : "text-muted")}>
                   <Icon size={20} aria-hidden="true" /><span className="truncate">{item.label}</span>
+                  {alerts[item.href] && <span aria-hidden="true" className="absolute right-1 top-2 h-2 w-2 rounded-full bg-danger" />}
                 </Link>
               </li>
             );
@@ -150,7 +161,7 @@ function Inner({ children }: { children: React.ReactNode }) {
               <button type="button" aria-label="Close workspace menu" onClick={() => setMoreOpen(false)} className="flex min-h-11 min-w-11 items-center justify-center rounded-xl hover:bg-line/50"><X size={20} /></button>
             </header>
             <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4">
-              <nav aria-label="More workspace pages"><NavigationSections items={moreItems} path={path} onSelect={() => setMoreOpen(false)} /></nav>
+              <nav aria-label="More workspace pages"><NavigationSections items={moreItems} path={path} onSelect={() => setMoreOpen(false)} alerts={alerts} /></nav>
               <button onClick={logout} className="mt-5 flex min-h-11 w-full items-center gap-3 rounded-xl border-t border-line px-3 pt-3 text-sm text-muted hover:bg-line/50"><LogOut size={18} />Sign out</button>
             </div>
           </section>
@@ -160,16 +171,28 @@ function Inner({ children }: { children: React.ReactNode }) {
   );
 }
 
-function NotificationButton({ feed }: { feed: { id: number; title: string; body?: string; at: number }[] }) {
+function NotificationButton({ feed, notifications, markRead }: { feed: Feed[]; notifications: StaffNotification[]; markRead: () => Promise<boolean> }) {
   const [open, setOpen] = useState(false);
+  const [readThrough, setReadThrough] = useState(0);
+  const items = [
+    ...notifications.map((item) => ({ id: item.id, type: item.type, title: item.title, body: item.body, at: new Date(item.created_at).getTime(), read: !!item.read_at })),
+    ...feed.filter((item) => !notifications.some((saved) => saved.type === item.event && saved.title === item.title))
+      .map((item) => ({ id: String(item.id), type: item.event, title: item.title, body: item.body, at: item.at, read: item.at <= readThrough })),
+  ].sort((a, b) => b.at - a.at).slice(0, 30);
+  const unread = items.some((item) => !item.read);
+  const toggle = async () => {
+    if (open) { setOpen(false); return; }
+    setOpen(true);
+    if (unread && await markRead()) setReadThrough(Date.now());
+  };
   return (
     <div className="relative">
-      <button className="relative flex min-h-11 min-w-10 items-center justify-center rounded-xl hover:bg-line/50" aria-label="Notifications" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Bell size={20} />{feed.length > 0 && <span className="absolute right-2 top-2 h-2.5 w-2.5 rounded-full bg-danger" />}
+      <button className="relative flex min-h-11 min-w-10 items-center justify-center rounded-xl hover:bg-line/50" aria-label="Notifications" aria-expanded={open} onClick={toggle}>
+        <Bell size={20} />{unread && <span aria-hidden="true" className="absolute right-2 top-2 h-2.5 w-2.5 rounded-full bg-danger" />}
       </button>
       {open && <div className="absolute right-0 z-40 mt-2 max-h-96 w-72 max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-2xl border border-line bg-card p-2 shadow-soft">
         <div className="flex items-center justify-between px-2 py-1"><b className="text-sm">Recent</b><button onClick={() => setOpen(false)} aria-label="Close notifications"><X size={16} /></button></div>
-        {feed.length === 0 ? <p className="p-3 text-sm text-muted">Nothing new yet.</p> : feed.map((item) => <div key={item.id} className="rounded-xl p-2 text-sm hover:bg-paper"><p>{item.title}</p><p className="text-xs text-muted">{item.body ? `${item.body} · ` : ""}{timeAgo(new Date(item.at).toISOString())}</p></div>)}
+        {items.length === 0 ? <p className="p-3 text-sm text-muted">Nothing new yet.</p> : items.map((item) => <div key={item.id} className="rounded-xl p-2 text-sm hover:bg-paper"><p>{item.title}</p><p className="text-xs text-muted">{item.body ? `${item.body} · ` : ""}{timeAgo(new Date(item.at).toISOString())}</p></div>)}
       </div>}
     </div>
   );

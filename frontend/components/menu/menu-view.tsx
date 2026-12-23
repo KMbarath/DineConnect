@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { Flame, Plus, Search, Star } from "lucide-react";
 import { request } from "@/lib/api";
@@ -87,7 +88,7 @@ export function DishCard({ d, onAdd }: { d: Dish; onAdd: (d: Dish) => void }) {
 
 export function MenuView({ initialCategory }: { initialCategory?: string }) {
   const { slug, guest, base } = useTable();
-  const toast = useToast();
+  const router = useRouter();
   const [cat, setCat] = useState<string | undefined>(initialCategory);
   const [q, setQ] = useState("");
   const [veg, setVeg] = useState<"all" | "veg" | "nonveg">("all");
@@ -110,7 +111,7 @@ export function MenuView({ initialCategory }: { initialCategory?: string }) {
   }, [menu.data, cat, q, veg, mild, sort]);
 
   const onAdd = (d: Dish) => {
-    if (!guest) return toast("Request waiter approval using the button above before adding dishes.", "info");
+    if (!guest) return router.push(`${base}/session/activate`);
     setAdding(d);
   };
   const featured = !cat && !q && veg === "all" && !mild ? (menu.data?.featured || []) : [];
@@ -132,15 +133,6 @@ export function MenuView({ initialCategory }: { initialCategory?: string }) {
           </select>
         </div>
       </header>
-      {!guest && <div className="mx-4 mt-4 flex items-center justify-between gap-3 rounded-2xl border border-forest/15 bg-forest-soft p-3">
-        <div>
-          <p className="text-sm font-semibold text-forest">Browsing as a guest</p>
-          <p className="text-xs text-muted">Request waiter approval to add dishes and order.</p>
-        </div>
-        <Link href={`${base}/session/activate`} className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-xl bg-forest px-3 text-sm font-medium text-white hover:bg-forest-dark">
-          Request access
-        </Link>
-      </div>}
       <div className="space-y-4 p-4">
         {menu.isLoading && [0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-32" />)}
         {menu.error && <ErrorNote error={menu.error} retry={() => menu.refetch()} />}

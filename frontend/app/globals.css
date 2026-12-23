@@ -10,3 +10,28 @@ h1, h2, h3 { @apply font-display tracking-tight; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 .skeleton { @apply animate-pulse rounded-xl bg-line/70; }
 .pb-safe { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 0.5rem); }
+
+@media (max-width: 639px) {
+  .mobile-stack-table {
+    display: block;
+    width: 100%;
+    min-width: 0 !important;
+  }
+  .mobile-stack-table thead { display: none; }
+  .mobile-stack-table tbody { display: grid; gap: 0.75rem; }
+  .mobile-stack-table tr { @apply grid gap-2 rounded-2xl border border-line bg-card p-3; }
+  .mobile-stack-table td {
+    @apply flex min-w-0 items-start justify-between gap-3 py-1;
+    overflow-wrap: anywhere;
+  }
+  .mobile-stack-table td::before {
+    content: attr(data-label);
+    @apply shrink-0 text-xs text-muted;
+  }
+  .mobile-stack-table td:first-child { display: block; }
+  .mobile-stack-table td:first-child::before {
+    display: block;
+    margin-bottom: 0.25rem;
+  }
+  .mobile-stack-table td:last-child { @apply flex-wrap justify-start; }
+}

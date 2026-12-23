@@ -12,6 +12,7 @@ OPEN_STATUSES = ("pending", "active", "bill_requested")
 class TableSession(Base, IdMixin, TimeMixin, TenantMixin):
     __tablename__ = "table_sessions"
     table_id: Mapped[uuid.UUID] = fk("restaurant_tables.id")
+    party_size: Mapped[int | None] = mapped_column(sa.Integer, nullable=True)
     # pending | active | bill_requested | closed | rejected | expired
     status: Mapped[str] = mapped_column(sa.String(20), default="pending", index=True)
     host_guest_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
@@ -20,6 +21,17 @@ class TableSession(Base, IdMixin, TimeMixin, TenantMixin):
     closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     close_reason: Mapped[str | None] = mapped_column(sa.String(50))
     last_activity_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
+class SessionTableAllocation(Base, IdMixin, TimeMixin, TenantMixin):
+    __tablename__ = "session_table_allocations"
+    __table_args__ = (
+        sa.UniqueConstraint("session_id", "table_id", name="uq_session_table_allocation"),
+        sa.CheckConstraint("seats_allocated > 0", name="ck_session_table_allocation_seats"),
+    )
+    session_id: Mapped[uuid.UUID] = fk("table_sessions.id", index=False)
+    table_id: Mapped[uuid.UUID] = fk("restaurant_tables.id")
+    seats_allocated: Mapped[int] = mapped_column(sa.Integer)
 
 
 class SessionAccessCode(Base, IdMixin, TimeMixin, TenantMixin):

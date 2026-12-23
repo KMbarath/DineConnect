@@ -57,15 +57,15 @@ export default function Home() {
                 </span>
                 <h2 id="restaurant-heading" className="mt-5 font-display text-2xl text-ink">Restaurant</h2>
                 <p className="mt-2 min-h-14 text-sm leading-6 text-muted">
-                  Sign in to your restaurant workspace. Your account role opens the tools you are allowed to use.
+                  Create a restaurant workspace or sign in to manage your team, menu and table orders.
                 </p>
-                <div className="mt-6">
+                <div className="mt-6 grid gap-3 sm:grid-cols-2">
                   <Link href="/staff/login" className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-forest px-4 text-sm font-medium text-white hover:bg-forest-dark">
                     Restaurant sign in <ChevronRight size={17} />
                   </Link>
-                  <p className="mt-3 text-center text-xs leading-5 text-muted">
-                    Restaurant accounts are created by the restaurant owner or manager.
-                  </p>
+                  <Link href="/staff/signup" className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-line px-4 text-sm font-medium text-ink hover:bg-paper">
+                    Create account <ChevronRight size={17} />
+                  </Link>
                 </div>
               </section>
             </div>

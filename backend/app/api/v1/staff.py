@@ -3,14 +3,15 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.api.deps import StaffCtx, tenant_staff
 from app.core.errors import AppError
 from app.database.session import get_db
-from app.models import (Bill, MenuItem, Notification, Order, OrderItem, RestaurantTable, ServiceRequest, SessionGuest, TableSession, OPEN_STATUSES, Payment)
+from app.models import (Bill, CustomerOrder, MenuItem, Notification, Order, OrderItem, RestaurantReservation, RestaurantTable, ServiceRequest, SessionGuest, SessionTableAllocation, TableSession, OPEN_STATUSES, Payment)
 from app.services import billing, orders as order_svc
+from app.services import sessions as session_svc
 from app.services.cart import cart_view, get_or_create_cart
 
 router = APIRouter(prefix="/staff", tags=["staff"])
@@ -51,12 +52,23 @@ def floor_table_status(db: Session, sessions: list[TableSession]) -> str:
 def floor(ctx: StaffCtx = Depends(tenant_staff(*ANY)), db: Session = Depends(get_db)):
     tables = db.scalars(select(RestaurantTable).where(RestaurantTable.restaurant_id == ctx.restaurant_id, RestaurantTable.deleted_at.is_(None), RestaurantTable.is_active.is_(True)).order_by(RestaurantTable.number)).all()
     sessions_by_table: dict[uuid.UUID, list[TableSession]] = {}
-    for sess in db.scalars(
+    open_sessions = db.scalars(
         select(TableSession)
         .where(TableSession.restaurant_id == ctx.restaurant_id, TableSession.status.in_(OPEN_STATUSES))
         .order_by(TableSession.created_at.desc())
-    ):
-        sessions_by_table.setdefault(sess.table_id, []).append(sess)
+    ).all()
+    sessions_by_id = {sess.id: sess for sess in open_sessions}
+    allocations_by_session: dict[uuid.UUID, list[dict]] = {}
+    for allocation in db.scalars(
+        select(SessionTableAllocation).where(SessionTableAllocation.session_id.in_(sessions_by_id))
+    ).all() if sessions_by_id else []:
+        table = next((row for row in tables if row.id == allocation.table_id), None)
+        if table is None:
+            continue
+        summary = {"id": str(table.id), "number": table.number, "seats_allocated": allocation.seats_allocated}
+        allocations_by_session.setdefault(allocation.session_id, []).append(summary)
+        session = sessions_by_id[allocation.session_id]
+        sessions_by_table.setdefault(table.id, []).append(session)
     pending_requests = []
     out = []
     for t in tables:
@@ -75,22 +87,31 @@ def floor(ctx: StaffCtx = Depends(tenant_staff(*ANY)), db: Session = Depends(get
             summary = {
                 "id": str(sess.id), "status": sess.status, "host_name": host,
                 "since": since.isoformat(), "guests": len(guests),
+                "party_size": sess.party_size, "tables": allocations_by_session.get(sess.id, []),
                 "total": str(bill.total) if bill else None,
             }
             session_summaries.append(summary)
             if sess.status == "pending":
                 pending_requests.append({
                     "session_id": str(sess.id), "table_id": str(t.id), "table_number": t.number,
-                    "host_name": host, "since": since.isoformat(),
+                    "host_name": host, "since": since.isoformat(), "party_size": sess.party_size,
+                    "tables": allocations_by_session.get(sess.id, []),
                 })
         total = sum((bill.total for bill in bills), Decimal("0"))
+        seats_filled = sum(
+            allocation["seats_allocated"]
+            for sess in table_sessions
+            for allocation in allocations_by_session.get(sess.id, [])
+            if allocation["id"] == str(t.id)
+        )
         out.append({
             "id": str(t.id), "number": t.number, "label": t.label, "capacity": t.capacity,
             "status": floor_table_status(db, table_sessions),
             "session_id": str(table_sessions[0].id) if table_sessions else None,
             "session_status": table_sessions[0].status if table_sessions else None,
             "since": session_summaries[0]["since"] if session_summaries else None,
-            "guests": guest_count, "total": str(total) if bills else None,
+            "guests": guest_count, "seats_filled": seats_filled,
+            "available_seats": max(0, t.capacity - seats_filled), "total": str(total) if bills else None,
             "session_count": len(table_sessions), "sessions": session_summaries,
         })
     return {"data": out, "pending_requests": pending_requests}
@@ -101,11 +122,7 @@ def table_detail(table_id: uuid.UUID, ctx: StaffCtx = Depends(tenant_staff(*ANY)
     t = db.get(RestaurantTable, table_id)
     if not t or t.restaurant_id != ctx.restaurant_id:
         raise AppError(404, "not_found", "Table not found.")
-    sessions = db.scalars(
-        select(TableSession)
-        .where(TableSession.table_id == t.id, TableSession.status.in_(OPEN_STATUSES))
-        .order_by(TableSession.created_at.desc())
-    ).all()
+    sessions = session_svc.open_sessions_for_table(db, t.id)
     details = []
     for sess in sessions:
         guests = db.scalars(select(SessionGuest).where(SessionGuest.session_id == sess.id, SessionGuest.removed_at.is_(None))).all()
@@ -113,9 +130,18 @@ def table_detail(table_id: uuid.UUID, ctx: StaffCtx = Depends(tenant_staff(*ANY)
         bill = db.scalar(select(Bill).where(Bill.session_id == sess.id))
         reqs = db.scalars(select(ServiceRequest).where(ServiceRequest.session_id == sess.id, ServiceRequest.status != "resolved")).all()
         started = sess.activated_at or sess.created_at
+        assigned = session_svc.assigned_tables(db, sess)
+        primary_table = db.get(RestaurantTable, sess.table_id)
         details.append({
-            "id": str(sess.id), "status": sess.status, "started_at": started.isoformat(),
+            "id": str(sess.id), "status": sess.status, "primary_table_id": str(sess.table_id),
+            "table_number": primary_table.number if primary_table else t.number,
+            "started_at": started.isoformat(),
             "duration_minutes": int((datetime.now(timezone.utc) - started).total_seconds() // 60),
+            "party_size": sess.party_size, "tables": assigned,
+            "seats_allocated_on_this_table": next(
+                (row["seats_allocated"] for row in assigned if row["id"] == str(t.id)),
+                0,
+            ),
             "guests": [{"id": str(g.id), "name": g.display_name, "role": g.role} for g in guests],
             "cart": cart_view(db, get_or_create_cart(db, sess)),
             "orders": [order_svc.order_view(db, o) for o in orders],
@@ -137,6 +163,7 @@ def list_sessions(ctx: StaffCtx = Depends(tenant_staff(*ANY)), db: Session = Dep
     stmt = stmt.where(TableSession.status == status) if status else stmt.where(TableSession.status.in_(OPEN_STATUSES))
     return {"data": [{
         "id": str(s.id), "table_id": str(s.table_id), "table_number": n, "host_name": host_name or "Guest",
+        "party_size": s.party_size, "tables": session_svc.assigned_tables(db, s),
         "status": s.status, "created_at": s.created_at.isoformat(),
         "activated_at": s.activated_at.isoformat() if s.activated_at else None,
     } for s, n, host_name in db.execute(stmt.order_by(TableSession.created_at.desc()).limit(200))]}
@@ -174,7 +201,44 @@ def billing_list(ctx: StaffCtx = Depends(tenant_staff("owner", "manager", "waite
 @router.get("/notifications")
 def notifications(ctx: StaffCtx = Depends(tenant_staff(*ANY)), db: Session = Depends(get_db), limit: int = Query(30, le=100)):
     rows = db.scalars(select(Notification).where(Notification.restaurant_id == ctx.restaurant_id, Notification.audience == "staff").order_by(Notification.created_at.desc()).limit(limit)).all()
-    return {"data": [{"id": str(n.id), "type": n.type, "title": n.title, "body": n.body, "payload": n.payload, "created_at": n.created_at.isoformat()} for n in rows]}
+    return {"data": [{"id": str(n.id), "type": n.type, "title": n.title, "body": n.body, "payload": n.payload, "created_at": n.created_at.isoformat(), "read_at": n.read_at.isoformat() if n.read_at else None} for n in rows]}
+
+
+@router.post("/notifications/read")
+def mark_notifications_read(ctx: StaffCtx = Depends(tenant_staff(*ANY)), db: Session = Depends(get_db)):
+    result = db.execute(
+        update(Notification)
+        .where(
+            Notification.restaurant_id == ctx.restaurant_id,
+            Notification.audience == "staff",
+            Notification.read_at.is_(None),
+        )
+        .values(read_at=datetime.now(timezone.utc))
+    )
+    db.commit()
+    return {"updated": result.rowcount or 0}
+
+
+@router.get("/request-counts")
+def request_counts(ctx: StaffCtx = Depends(tenant_staff(*ANY)), db: Session = Depends(get_db)):
+    restaurant_id = ctx.restaurant_id
+
+    def count(model, *conditions):
+        return db.scalar(select(func.count()).select_from(model).where(model.restaurant_id == restaurant_id, *conditions)) or 0
+
+    result = {
+        "pending_sessions": count(TableSession, TableSession.status == "pending"),
+        "service_requests": count(ServiceRequest, ServiceRequest.status == "open"),
+        "new_orders": count(Order, Order.status == "new"),
+        "bill_requests": count(TableSession, TableSession.status == "bill_requested"),
+        "online_orders": 0,
+        "reservations": 0,
+    }
+    if ctx.role in ("owner", "manager", "kitchen"):
+        result["online_orders"] = count(CustomerOrder, CustomerOrder.status == "new")
+    if ctx.role in ("owner", "manager"):
+        result["reservations"] = count(RestaurantReservation, RestaurantReservation.status == "booked")
+    return result
 
 
 @router.get("/inventory")

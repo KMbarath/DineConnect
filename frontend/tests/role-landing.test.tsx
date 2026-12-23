@@ -84,7 +84,8 @@ describe("role and landing workflows", () => {
     expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe("/customer/login");
     expect(screen.getByRole("link", { name: /Sign up/ }).getAttribute("href")).toBe("/customer/signup");
     expect(screen.getByRole("link", { name: /Restaurant sign in/ }).getAttribute("href")).toBe("/staff/login");
-    expect(screen.getByText(/Restaurant accounts are created by the restaurant owner or manager/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Create account" }).getAttribute("href")).toBe("/staff/signup");
+    expect(screen.getByText(/Create a restaurant workspace or sign in/)).toBeTruthy();
     expect(screen.getByText(/Dine-in ordering is a separate flow/)).toBeTruthy();
   });
 

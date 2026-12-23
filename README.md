@@ -23,11 +23,15 @@ docker compose up --build
 | Customer sign up / sign in | http://localhost:3000/customer/signup · http://localhost:3000/customer/login |
 | Table reservations | http://localhost:3000/customer/reservations |
 | Staff app | http://localhost:3000/staff/login |
+| Create a restaurant owner account | http://localhost:3000/staff/signup |
 | Owner workspace | http://localhost:3000/owner/dashboard |
 | API docs (Swagger) | http://localhost:8000/docs |
 | Health | http://localhost:8000/health · http://localhost:8000/health/db |
 
 The container start-up runs `alembic upgrade head` and the seed automatically.
+Docker Compose uses the local PostgreSQL service by default, even if `.env` contains a `DATABASE_URL` for another database. To deliberately use an external database, set `DATABASE_URL_OVERRIDE` in `.env`; migrations then run against that database.
+
+Restaurant owners can create a workspace from the landing page. Registration creates the restaurant and owner account together, then signs the owner in. Choose a unique restaurant URL name; optional FSSAI license/registration number and GSTIN can be added during signup or edited later in **Owner → Settings → Restaurant profile**. The owner can add tables and menu items from the workspace. Existing demo-owner credentials remain controlled by the seed settings and are not changed by public signup.
 
 Online ordering and table QR ordering are separate customer flows. Online customers create an account and choose pickup or delivery; table QR guests continue using the existing waiter-approved dining session. Managers manage online orders and reservations under **Online orders**. Owners can view those records but cannot change them.
 

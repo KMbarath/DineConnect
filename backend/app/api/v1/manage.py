@@ -315,7 +315,8 @@ def _settings_out(s: RestaurantSettings): return {"tax_percent": str(s.tax_perce
 def get_settings_(ctx: StaffCtx = Depends(tenant_staff(*OWNER)), db: Session = Depends(get_db)):
     r = db.get(Restaurant, ctx.restaurant_id)
     w = db.scalar(select(RestaurantWifiSettings).where(RestaurantWifiSettings.restaurant_id == ctx.restaurant_id))
-    return {"restaurant": {"id": str(r.id), "name": r.name, "slug": r.slug, "tagline": r.tagline, "logo_url": r.logo_url, "cover_url": r.cover_url, "address": r.address},
+    return {"restaurant": {"id": str(r.id), "name": r.name, "slug": r.slug, "tagline": r.tagline, "logo_url": r.logo_url, "cover_url": r.cover_url, "address": r.address,
+                           "fssai_number": r.fssai_number, "gstin": r.gstin},
             "settings": _settings_out(get_settings_row(db, ctx.restaurant_id)),
             "wifi": {"ssid": w.ssid, "password": w.password, "security": w.security, "instructions": w.instructions, "is_enabled": w.is_enabled} if w else None}
 
@@ -333,7 +334,9 @@ def put_settings(body: SettingsIn, ctx: StaffCtx = Depends(tenant_staff(*OWNER))
 @router.put("/restaurant")
 def put_restaurant(body: RestaurantPatchIn, ctx: StaffCtx = Depends(tenant_staff(*OWNER)), db: Session = Depends(get_db)):
     r = db.get(Restaurant, ctx.restaurant_id)
-    for k, v in body.model_dump(exclude_none=True, exclude={"is_active"}).items():
+    for k, v in body.model_dump(exclude_unset=True, exclude={"is_active"}).items():
+        if v is None and k not in {"fssai_number", "gstin"}:
+            continue
         setattr(r, k, v)
     db.commit()
     return {"status": "updated"}
@@ -417,7 +420,14 @@ def onboard_restaurant(body: RestaurantIn, ctx: StaffCtx = Depends(require_roles
     """Onboard a new tenant with its owner account, default settings and categories."""
     if db.scalar(select(Restaurant.id).where(Restaurant.slug == body.slug)):
         raise AppError(409, "slug_taken", "That restaurant URL is already taken.")
-    r = Restaurant(name=body.name, slug=body.slug, tagline=body.tagline, address=body.address)
+    r = Restaurant(
+        name=body.name,
+        slug=body.slug,
+        tagline=body.tagline,
+        address=body.address,
+        fssai_number=body.fssai_number,
+        gstin=body.gstin,
+    )
     db.add(r)
     db.flush()
     db.add(RestaurantSettings(restaurant_id=r.id))

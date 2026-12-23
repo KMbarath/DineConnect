@@ -11,6 +11,37 @@ class LoginIn(BaseModel):
     password: str = Field(min_length=1, max_length=200)
 
 
+class OwnerSignupIn(BaseModel):
+    restaurant_name: str = Field(min_length=1, max_length=200)
+    slug: str = Field(min_length=2, max_length=100, pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+    owner_name: str = Field(min_length=1, max_length=200)
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=200)
+    fssai_number: str | None = Field(default=None, pattern=r"^[0-9]{14}$")
+    gstin: str | None = Field(default=None, pattern=r"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$")
+
+    @field_validator("restaurant_name", "owner_name")
+    @classmethod
+    def trim_required_names(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("This field is required.")
+        return value
+
+    @field_validator("slug")
+    @classmethod
+    def normalize_slug(cls, value: str) -> str:
+        return value.strip().lower()
+
+    @field_validator("fssai_number", "gstin", mode="before")
+    @classmethod
+    def normalize_registration_number(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip().upper()
+        return value or None
+
+
 class CustomerSignupIn(BaseModel):
     email: EmailStr
     full_name: str = Field(min_length=1, max_length=200)
@@ -80,6 +111,7 @@ class RefreshIn(BaseModel):
 
 class ActivationIn(BaseModel):
     display_name: str = Field(default="Host", min_length=1, max_length=60)
+    party_size: int | None = Field(default=None, ge=1, le=50)
 
 
 class JoinIn(BaseModel):
@@ -91,6 +123,7 @@ class JoinIn(BaseModel):
 class ApproveIn(BaseModel):
     approve: bool = True
     session_id: uuid.UUID | None = None
+    table_ids: list[uuid.UUID] | None = Field(default=None, min_length=1, max_length=50)
 
 
 class CartAddIn(BaseModel):
@@ -234,6 +267,16 @@ class RestaurantIn(BaseModel):
     owner_email: EmailStr
     owner_name: str
     owner_password: str = Field(min_length=8)
+    fssai_number: str | None = Field(default=None, pattern=r"^[0-9]{14}$")
+    gstin: str | None = Field(default=None, pattern=r"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$")
+
+    @field_validator("fssai_number", "gstin", mode="before")
+    @classmethod
+    def normalize_registration_number(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip().upper()
+        return value or None
 
 
 class RestaurantPatchIn(BaseModel):
@@ -242,7 +285,17 @@ class RestaurantPatchIn(BaseModel):
     logo_url: str | None = None
     cover_url: str | None = None
     address: str | None = None
+    fssai_number: str | None = Field(default=None, pattern=r"^[0-9]{14}$")
+    gstin: str | None = Field(default=None, pattern=r"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$")
     is_active: bool | None = None
+
+    @field_validator("fssai_number", "gstin", mode="before")
+    @classmethod
+    def normalize_registration_number(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip().upper()
+        return value or None
 
 
 class RestaurantLogoUploadIn(BaseModel):
