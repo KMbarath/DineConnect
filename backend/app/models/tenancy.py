@@ -96,6 +96,8 @@ class RestaurantSettings(Base, IdMixin, TimeMixin, TenantMixin):
     session_code_ttl_minutes: Mapped[int] = mapped_column(default=15)
     session_idle_expiry_hours: Mapped[int] = mapped_column(default=6)
     sound_enabled: Mapped[bool] = mapped_column(default=True)
+    online_orders_enabled: Mapped[bool] = mapped_column(default=True, server_default=sa.true())
+    online_hours: Mapped[dict | None] = mapped_column(JSONType)
     extra: Mapped[dict | None] = mapped_column(JSONType)
 
 

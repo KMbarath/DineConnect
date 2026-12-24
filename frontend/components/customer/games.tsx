@@ -23,7 +23,7 @@ function TicTacToe({ room, me, act }: P) {
       <div className="mx-auto grid max-w-[18rem] grid-cols-3 gap-2">
         {s.board.map((c: string, i: number) => (
           <button key={i} aria-label={`Square ${i + 1} ${c || "empty"}`} disabled={!!c || room.status !== "playing" || s.turn !== seat} onClick={() => act({ cell: i })}
-            className={cn("aspect-square rounded-2xl border border-line bg-card font-display text-5xl", s.line?.includes(i) && "bg-forest-soft", c === "X" ? "text-forest" : "text-saffron")}>{c}</button>
+            className={cn("aspect-square rounded-2xl border border-line bg-card font-display text-5xl", s.line?.includes(i) && "bg-forest-soft", c === "X" ? "text-forest" : "text-primary-hover")}>{c}</button>
         ))}
       </div>
       <p className="text-center text-xs text-muted">{room.players.map((x: any) => `${x.name} (${x.seat === 0 ? "X" : "O"})`).join(" vs ")}</p>
@@ -67,6 +67,7 @@ function Quiz({ room, me, act }: P) {
         <div className="grid gap-2">{s.current.o.map((o: string, i: number) => <Button key={i} variant="outline" className="justify-start" disabled={answered} onClick={() => act({ answer: i })}>{o}</Button>)}</div>
         {answered && <p className="text-sm text-muted" aria-live="polite">Locked in. Waiting for the others…</p>}
       </>}
+      {!done && s.complete && <p className="text-center text-sm text-muted">You’ve finished your questions. Waiting for the other players…</p>}
       {done && <p className="text-center text-lg font-medium">Final scores</p>}
       <ul className="space-y-1 text-sm">{Object.entries(s.board || {}).sort((a: any, b: any) => b[1] - a[1]).map(([n, v]: any) => <li key={n} className="flex justify-between rounded-lg bg-paper px-3 py-1.5"><span>{n}</span><b>{v}</b></li>)}</ul>
     </div>
@@ -75,7 +76,14 @@ function Quiz({ room, me, act }: P) {
 
 function Memory({ room, act }: P) {
   const EMOJI = ["🍕", "🍔", "🍟", "🌮", "🍣", "🍰", "🍩", "🥗"];
-  const [deck] = useState(() => [...EMOJI, ...EMOJI].sort(() => Math.random() - 0.5));
+  const [deck] = useState(() => {
+    const cards = [...EMOJI, ...EMOJI];
+    for (let i = cards.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [cards[i], cards[j]] = [cards[j], cards[i]];
+    }
+    return cards;
+  });
   const [open, setOpen] = useState<number[]>([]); const [done, setDone] = useState<number[]>([]); const [moves, setMoves] = useState(0);
   const start = useRef(Date.now()); const toast = useToast();
   useEffect(() => {

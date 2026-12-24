@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { BarChart3, Bell, BookOpen, CalendarDays, ChefHat, ClipboardList, CreditCard, HandPlatter, LayoutGrid, LogOut, Menu, Package, Receipt, Settings, Table2, Tags, Users, Volume2, VolumeX, X, type LucideIcon } from "lucide-react";
+import { Bell, BookOpen, CalendarDays, ChefHat, ClipboardList, CreditCard, HandPlatter, LayoutGrid, LogOut, Menu, Package, Receipt, Settings, Table2, Tags, Users, Volume2, VolumeX, X, type LucideIcon } from "lucide-react";
 import { StaffProvider, useStaff, type Feed, type StaffNotification } from "@/lib/staff";
 import { cn, timeAgo } from "@/lib/utils";
 
@@ -28,13 +28,12 @@ const WORKSPACE_NAV: WorkspaceItem[] = [
   { href: "/owner/dashboard", label: "Overview", icon: LayoutGrid, roles: ["owner"], section: "management" },
   { href: "/owner/staff", label: "Staff", icon: Users, roles: ["owner"], section: "management" },
   { href: "/staff/categories", label: "Categories", icon: Tags, roles: ["owner"], section: "management" },
-  { href: "/staff/analytics", label: "Analytics", icon: BarChart3, roles: ["owner"], section: "management" },
   { href: "/owner/payments", label: "Payments", icon: CreditCard, roles: ["owner"], section: "management" },
   { href: "/owner/customer-service", label: "Online orders", icon: CalendarDays, roles: ["owner"], section: "management" },
   { href: "/staff/settings", label: "Settings", icon: Settings, roles: ["owner"], section: "management" },
 ];
 
-function NavigationSections({ items, path, onSelect, alerts }: { items: WorkspaceItem[]; path: string; onSelect?: () => void; alerts: Record<string, boolean> }) {
+function NavigationSections({ items, path, onSelect, alerts, dark = false }: { items: WorkspaceItem[]; path: string; onSelect?: () => void; alerts: Record<string, boolean>; dark?: boolean }) {
   return (
     <div className="space-y-5">
       {(["operations", "management"] as const).map((section) => {
@@ -42,14 +41,14 @@ function NavigationSections({ items, path, onSelect, alerts }: { items: Workspac
         if (!sectionItems.length) return null;
         return (
           <section key={section} aria-label={section === "operations" ? "Restaurant operations" : "Restaurant management"}>
-            <h2 className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">{section === "operations" ? "Operations" : "Management"}</h2>
+            <h2 className={cn("mb-2 px-3 text-[11px] font-semibold uppercase tracking-[0.16em]", dark ? "text-accent" : "text-muted")}>{section === "operations" ? "Operations" : "Management"}</h2>
             <ul className="space-y-1">
               {sectionItems.map((item) => {
                 const Icon = item.icon;
                 const active = path === item.href || path.startsWith(`${item.href}/`);
                 return (
                   <li key={item.href}>
-                    <Link href={item.href} onClick={onSelect} aria-current={active ? "page" : undefined} className={cn("flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm transition-colors", active ? "bg-forest text-white" : "text-ink hover:bg-line/50")}>
+                    <Link href={item.href} onClick={onSelect} aria-current={active ? "page" : undefined} className={cn("flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm transition-colors", active ? "bg-accent text-text" : dark ? "text-on-primary hover:bg-primary-hover" : "text-ink hover:bg-line/50")}>
                       <Icon size={19} aria-hidden="true" />{item.label}
                       {alerts[item.href] && <><span aria-hidden="true" className="ml-auto h-2.5 w-2.5 rounded-full bg-danger" /><span className="sr-only">New request</span></>}
                     </Link>
@@ -93,24 +92,24 @@ function Inner({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-dvh lg:flex">
-      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 border-r border-line bg-card lg:block">
+      <aside data-sidebar className="sticky top-0 hidden h-dvh w-64 shrink-0 border-r border-primary-hover bg-primary text-on-primary lg:block">
         <div className="flex h-full flex-col">
-          <div className="border-b border-line px-5 py-5">
+          <div className="border-b border-primary-hover px-5 py-5">
             <p className="font-display text-lg leading-tight">DineConnect</p>
-            <p className="mt-1 truncate text-sm text-muted">{restaurantName}</p>
-            <p className="text-xs capitalize text-muted">{roleLabel} workspace</p>
+            <p className="mt-1 truncate text-sm text-on-primary/75">{restaurantName}</p>
+            <p className="text-xs capitalize text-on-primary/70">{roleLabel} workspace</p>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-3 py-5">
-            <nav aria-label="Workspace pages"><NavigationSections items={items} path={path} alerts={alerts} /></nav>
+            <nav aria-label="Workspace pages"><NavigationSections items={items} path={path} alerts={alerts} dark /></nav>
           </div>
-          <div className="border-t border-line p-3">
-            <button onClick={logout} className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm text-muted hover:bg-line/50"><LogOut size={18} />Sign out</button>
+          <div className="border-t border-primary-hover p-3">
+            <button onClick={logout} className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm text-on-primary hover:bg-primary-hover"><LogOut size={18} />Sign out</button>
           </div>
         </div>
       </aside>
 
       <div className="min-w-0 flex-1 pb-20 lg:pb-0">
-        <header className="sticky top-0 z-30 flex min-h-14 items-center gap-3 border-b border-line bg-paper/95 px-3 backdrop-blur sm:px-4">
+        <header className="sticky top-0 z-30 flex min-h-14 items-center gap-3 border-b border-line bg-surface/95 px-3 backdrop-blur sm:px-4">
           <div className="min-w-0">
             <p className="truncate text-xs text-muted">{restaurantName}</p>
             <p className="truncate text-sm font-semibold">{currentItem?.label || "Restaurant workspace"}</p>
@@ -127,14 +126,14 @@ function Inner({ children }: { children: React.ReactNode }) {
         <main className="min-w-0 p-3 sm:p-4 lg:p-6">{children}</main>
       </div>
 
-      <nav aria-label="Primary navigation" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-card/95 backdrop-blur pb-safe lg:hidden">
+      <nav data-sidebar aria-label="Primary navigation" className="fixed inset-x-0 bottom-0 z-30 border-t border-primary-hover bg-primary text-on-primary shadow-[0_-8px_24px_rgba(31,36,31,0.12)] pb-safe lg:hidden">
         <ul className="mx-auto flex max-w-xl">
           {primaryItems.map((item) => {
             const Icon = item.icon;
             const active = path === item.href || path.startsWith(`${item.href}/`);
             return (
               <li key={item.href} className="min-w-0 flex-1">
-                <Link href={item.href} aria-current={active ? "page" : undefined} className={cn("relative flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 text-[11px]", active ? "font-semibold text-forest" : "text-muted")}>
+                <Link href={item.href} aria-current={active ? "page" : undefined} className={cn("relative flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 text-[11px]", active ? "rounded-xl bg-accent font-semibold text-text" : "text-on-primary")}>
                   <Icon size={20} aria-hidden="true" /><span className="truncate">{item.label}</span>
                   {alerts[item.href] && <span aria-hidden="true" className="absolute right-1 top-2 h-2 w-2 rounded-full bg-danger" />}
                 </Link>
@@ -142,7 +141,7 @@ function Inner({ children }: { children: React.ReactNode }) {
             );
           })}
           <li className="min-w-0 flex-1">
-            <button type="button" aria-expanded={moreOpen} aria-controls="workspace-more-menu" onClick={() => setMoreOpen(true)} className="flex min-h-14 w-full flex-col items-center justify-center gap-0.5 px-1 text-[11px] text-muted">
+            <button type="button" aria-expanded={moreOpen} aria-controls="workspace-more-menu" onClick={() => setMoreOpen(true)} className="flex min-h-14 w-full flex-col items-center justify-center gap-0.5 px-1 text-[11px] text-on-primary">
               <Menu size={20} aria-hidden="true" /><span>More</span>
             </button>
           </li>
@@ -150,9 +149,9 @@ function Inner({ children }: { children: React.ReactNode }) {
       </nav>
 
       {moreOpen && (
-        <div className="fixed inset-0 z-40 lg:hidden">
+        <div data-sidebar className="fixed inset-0 z-40 lg:hidden">
           <button type="button" aria-label="Close workspace menu" onClick={() => setMoreOpen(false)} className="absolute inset-0 bg-ink/40" />
-          <section id="workspace-more-menu" role="dialog" aria-modal="true" aria-label="Restaurant workspace navigation" className="absolute inset-x-0 bottom-0 flex max-h-[85dvh] flex-col rounded-t-3xl border-t border-line bg-card pb-safe shadow-soft">
+          <section id="workspace-more-menu" role="dialog" aria-modal="true" aria-label="Restaurant workspace navigation" className="absolute inset-x-0 bottom-0 flex max-h-[85dvh] flex-col rounded-t-3xl border-t border-line bg-card pb-safe text-ink shadow-soft">
             <header className="flex items-center justify-between border-b border-line px-5 py-4">
               <div className="min-w-0">
                 <p className="truncate font-medium">{restaurantName}</p>

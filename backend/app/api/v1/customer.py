@@ -21,6 +21,7 @@ from app.models.base import utcnow
 from app.schemas.api import (CustomerLoginIn, CustomerOrderIn, CustomerOrderStatusIn, CustomerSignupIn,
                              ReservationIn, ReservationResponseIn, ReservationStatusIn)
 from app.services import events
+from app.services.online_orders import online_order_status
 from app.services.pricing import compute_totals, get_settings_row, price_line, q
 from app.services.reservations import reservation_from_token
 
@@ -57,8 +58,10 @@ def _auth_out(customer: CustomerAccount) -> dict:
 def customer_restaurant(db: Session = Depends(get_db)):
     r = _restaurant(db)
     settings = get_settings()
+    order_settings = get_settings_row(db, r.id)
     return {"id": str(r.id), "name": r.name, "slug": r.slug, "tagline": r.tagline, "address": r.address,
             "currency": r.currency, "timezone": r.timezone,
+            "online_order_status": online_order_status(r, order_settings),
             "reservation_reminders_enabled": bool(settings.smtp_host and settings.smtp_from_email)}
 
 
@@ -133,6 +136,11 @@ def place_customer_order(body: CustomerOrderIn, ctx: CustomerCtx = Depends(curre
         ))
         if existing:
             return _order_view(db, existing)
+    restaurant = db.get(Restaurant, ctx.restaurant_id)
+    order_settings = get_settings_row(db, ctx.restaurant_id)
+    status = online_order_status(restaurant, order_settings)
+    if not status["is_open"]:
+        raise AppError(409, "online_orders_closed", status["message"], {"online_order_status": status})
     if body.fulfillment == "delivery" and not (body.delivery_address or "").strip():
         raise AppError(422, "address_required", "Enter a delivery address.")
 

@@ -321,7 +321,7 @@ def list_games(db: Session = Depends(get_db)):
 @router.post("/games/rooms", status_code=201)
 def create_room(body: GameRoomIn, ctx: GuestCtx = Depends(current_guest), db: Session = Depends(get_db)):
     games.ensure_games(db)
-    return games.room_view(db, games.create_room(db, ctx.session, ctx.guest, body.game, body.scope))
+    return games.room_view(db, games.create_room(db, ctx.session, ctx.guest, body.game, body.scope), ctx.guest.id)
 
 
 @router.get("/games/rooms")
@@ -336,18 +336,18 @@ def open_rooms(game: str | None = None, ctx: GuestCtx = Depends(current_guest), 
 def join_room(room_id: uuid.UUID, ctx: GuestCtx = Depends(current_guest), db: Session = Depends(get_db)):
     room = games.check_access(db, db.get(GameRoom, room_id), ctx.session)
     games.join_room(db, room, ctx.guest)
-    return games.room_view(db, room)
+    return games.room_view(db, room, ctx.guest.id)
 
 
 @router.get("/games/rooms/{room_id}")
 def get_room(room_id: uuid.UUID, ctx: GuestCtx = Depends(current_guest), db: Session = Depends(get_db)):
-    return games.room_view(db, games.check_access(db, db.get(GameRoom, room_id), ctx.session))
+    return games.room_view(db, games.check_access(db, db.get(GameRoom, room_id), ctx.session), ctx.guest.id)
 
 
 @router.post("/games/rooms/{room_id}/action")
 def room_action(room_id: uuid.UUID, body: GameActionIn, ctx: GuestCtx = Depends(current_guest), db: Session = Depends(get_db)):
     room = games.check_access(db, db.get(GameRoom, room_id), ctx.session)
-    return games.room_view(db, games.act(db, room, ctx.guest, body.model_dump()))
+    return games.room_view(db, games.act(db, room, ctx.guest, body.model_dump()), ctx.guest.id)
 
 
 @router.get("/games/{slug}/leaderboard")

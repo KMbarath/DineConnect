@@ -2,8 +2,9 @@ from datetime import timedelta
 import uuid
 
 from app.core.config import Settings
-from app.models import MenuItem, RestaurantReservation, RestaurantTable
+from app.models import MenuItem, Restaurant, RestaurantReservation, RestaurantSettings, RestaurantTable
 from app.models.base import utcnow
+from app.services.online_orders import online_order_status
 from app.services import reservations as reservation_service
 
 API = "/api/v1"
@@ -77,6 +78,75 @@ def test_customer_pickup_and_delivery_orders_are_managed_by_manager_only(client,
     assert accepted.status_code == 200 and accepted.json()["status"] == "accepted"
     invalid = client.patch(f"{API}/staff/customer-orders/{pickup.json()['id']}", headers=manager, json={"status": "out_for_delivery"})
     assert invalid.status_code == 409
+
+
+def test_online_order_status_respects_weekly_hours_and_manual_pause(client, owner, db, dishes):
+    customer = register_customer(client, "online-hours@example.com")
+    dish = next(iter(dishes.values()))
+    closed_hours = {
+        day: {"closed": True, "opens_at": None, "closes_at": None}
+        for day in ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+    }
+    configured = client.put(f"{API}/manage/online-order-settings", headers=owner, json={
+        "enabled": True, "hours": closed_hours,
+    })
+    assert configured.status_code == 200, configured.text
+
+    public_status = client.get(f"{API}/customer/restaurant").json()["online_order_status"]
+    assert public_status["status"] == "closed"
+    assert public_status["is_open"] is False
+    order = client.post(f"{API}/customer/orders", headers=customer, json={
+        "fulfillment": "pickup", "phone": "+919876543210",
+        "items": [{"menu_item_id": dish["id"], "quantity": 1}],
+    })
+    assert order.status_code == 409
+    assert order.json()["error"]["code"] == "online_orders_closed"
+
+    paused = client.put(f"{API}/manage/online-order-settings", headers=owner, json={
+        "enabled": False, "hours": None,
+    })
+    assert paused.status_code == 200, paused.text
+    assert client.get(f"{API}/customer/restaurant").json()["online_order_status"]["status"] == "paused"
+
+    always_open = client.put(f"{API}/manage/online-order-settings", headers=owner, json={
+        "enabled": True, "hours": None,
+    })
+    assert always_open.status_code == 200
+    public_status = client.get(f"{API}/customer/restaurant").json()["online_order_status"]
+    assert public_status["is_open"] is True
+    assert public_status["hours_configured"] is False
+    accepted = client.post(f"{API}/customer/orders", headers=customer, json={
+        "fulfillment": "pickup", "phone": "+919876543210",
+        "items": [{"menu_item_id": dish["id"], "quantity": 1}],
+    })
+    assert accepted.status_code == 201, accepted.text
+
+
+def test_online_order_schedule_handles_local_time_and_overnight_hours():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    restaurant = Restaurant(name="Hours", slug="hours", timezone="Asia/Kolkata")
+    hours = {
+        day: {"closed": True, "opens_at": None, "closes_at": None}
+        for day in ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+    }
+    hours["monday"] = {"closed": False, "opens_at": "20:00:00", "closes_at": "02:00:00"}
+    settings = RestaurantSettings(restaurant_id=uuid.uuid4(), online_orders_enabled=True, online_hours=hours)
+
+    monday_night = online_order_status(restaurant, settings, datetime(2026, 1, 5, 21, tzinfo=ZoneInfo("Asia/Kolkata")))
+    tuesday_early = online_order_status(restaurant, settings, datetime(2026, 1, 6, 1, tzinfo=ZoneInfo("Asia/Kolkata")))
+    tuesday_after_close = online_order_status(restaurant, settings, datetime(2026, 1, 6, 3, tzinfo=ZoneInfo("Asia/Kolkata")))
+    assert monday_night["is_open"] is True
+    assert tuesday_early["is_open"] is True
+    assert tuesday_after_close["is_open"] is False
+
+
+def test_online_order_hours_require_a_complete_week(client, owner):
+    response = client.put(f"{API}/manage/online-order-settings", headers=owner, json={
+        "enabled": True, "hours": {"monday": {"closed": True}},
+    })
+    assert response.status_code == 422
 
 
 def test_kitchen_sees_online_orders_and_customer_cancellation_closes_at_preparing(client, kitchen, manager, dishes):

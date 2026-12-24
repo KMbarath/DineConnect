@@ -58,16 +58,34 @@ def _initial_state(slug: str) -> dict:
     if slug == "word_guess":
         w = secrets.choice(WORDS)
         return {"word": w, "guessed": [], "max_wrong": 6, "winner": None, "lost": False}
-    if slug == "quiz":
-        qs = random.sample(QUIZ, 5)
-        return {"qs": [{"q": q, "o": o, "a": a} for q, o, a in qs], "index": 0, "scores": {}, "answered": {}, "last": None}
-    if slug == "trivia":
-        qs = random.sample(TRIVIA, 8)
-        return {"qs": [{"q": q, "o": ["True", "False"], "a": 0 if a else 1} for q, a in qs], "index": 0, "scores": {}, "answered": {}, "last": None}
+    if slug in ("quiz", "trivia"):
+        return {"rounds": {}, "board": {}}
     return {"moves": 0, "done": False}
 
 
-def public_state(slug: str, st: dict, status: str) -> dict:
+def _deal_questions(slug: str, existing_rounds: dict) -> list[dict]:
+    source = list(QUIZ if slug == "quiz" else TRIVIA)
+    count = 5 if slug == "quiz" else 8
+    rng = random.SystemRandom()
+    rng.shuffle(source)
+    offset = len(existing_rounds)
+    selected = [source[(offset + index) % len(source)] for index in range(count)]
+    questions = []
+    for question in selected:
+        if slug == "quiz":
+            prompt, options, answer = question
+            order = list(range(len(options)))
+            rng.shuffle(order)
+            questions.append({"q": prompt, "o": [options[i] for i in order], "a": order.index(answer)})
+        else:
+            prompt, answer = question
+            options = ["True", "False"]
+            rng.shuffle(options)
+            questions.append({"q": prompt, "o": options, "a": options.index("True" if answer else "False")})
+    return questions
+
+
+def public_state(slug: str, st: dict, status: str, guest_id=None) -> dict:
     """Strip secrets before sending to clients."""
     st = dict(st or {})
     if slug == "number_guess":
@@ -80,6 +98,17 @@ def public_state(slug: str, st: dict, status: str) -> dict:
         if not (st.get("winner") or st.get("lost")):
             st.pop("word", None)
     elif slug in ("quiz", "trivia"):
+        rounds = st.get("rounds")
+        if rounds is not None:
+            player_round = rounds.get(str(guest_id)) if guest_id else None
+            state = {"board": st.get("board", {}), "questions_total": 5 if slug == "quiz" else 8}
+            if player_round:
+                state["index"] = player_round["index"]
+                state["complete"] = player_round["index"] >= len(player_round["qs"])
+                if not state["complete"]:
+                    current = player_round["qs"][player_round["index"]]
+                    state["current"] = {"q": current["q"], "o": current["o"]}
+            return state
         qs = st.get("qs", [])
         st["questions_total"] = len(qs)
         if st.get("index", 0) < len(qs):
@@ -90,17 +119,17 @@ def public_state(slug: str, st: dict, status: str) -> dict:
     return st
 
 
-def room_view(db: Session, room: GameRoom) -> dict:
+def room_view(db: Session, room: GameRoom, guest_id=None) -> dict:
     game = db.get(Game, room.game_id)
     players = db.scalars(select(GamePlayer).where(GamePlayer.room_id == room.id).order_by(GamePlayer.seat)).all()
     return {"id": str(room.id), "game": game.slug, "game_name": game.name, "scope": room.scope, "status": room.status, "version": room.version,
             "max_players": game.max_players, "min_players": game.min_players,
             "players": [{"guest_id": str(p.guest_id), "name": p.display_name, "seat": p.seat} for p in players],
-            "state": public_state(game.slug, room.state, room.status)}
+            "state": public_state(game.slug, room.state, room.status, guest_id)}
 
 
 def _push(db, room):
-    hub.publish(f"game:{room.id}", "game_state_updated", {"room": room_view(db, room)})
+    hub.publish(f"game:{room.id}", "game_state_updated", {"room": {"id": str(room.id)}})
 
 
 def create_room(db: Session, sess: TableSession, guest, slug: str, scope: str) -> GameRoom:
@@ -128,6 +157,14 @@ def _add_player(db, room, game, guest):
         raise AppError(409, "room_full", "That room is full or already finished.")
     db.add(GamePlayer(restaurant_id=room.restaurant_id, room_id=room.id, guest_id=guest.id, display_name=guest.display_name, seat=len(players)))
     db.flush()
+    if game.slug in ("quiz", "trivia"):
+        state = dict(room.state or {})
+        rounds = dict(state.get("rounds", {}))
+        rounds[str(guest.id)] = {"qs": _deal_questions(game.slug, rounds), "index": 0}
+        state["rounds"] = rounds
+        state.setdefault("board", {})[guest.display_name] = 0
+        room.state = state
+        flag_modified(room, "state")
     if len(players) + 1 >= game.min_players and room.status == "waiting":
         room.status = "playing"
     room.version += 1
@@ -211,21 +248,23 @@ def act(db: Session, room: GameRoom, guest, action: dict) -> GameRoom:
             st["lost"], room.status = True, "finished"
 
     elif slug in ("quiz", "trivia"):
-        idx, ans = st["index"], int(action.get("answer", -1))
         key = str(me.guest_id)
-        if st["answered"].get(key, -1) >= idx:
-            raise AppError(409, "already_answered", "You already answered this one.")
-        correct = ans == st["qs"][idx]["a"]
-        st["answered"][key] = idx
-        st["scores"][key] = st["scores"].get(key, 0) + (10 if correct else 0)
-        st["last"] = {"player": me.display_name, "correct": correct}
-        if all(st["answered"].get(str(p.guest_id), -1) >= idx for p in players):
-            st["index"] += 1
-            if st["index"] >= len(st["qs"]):
-                room.status = "finished"
-                for p in players:
-                    _score(db, room, p.guest_id, p.display_name, st["scores"].get(str(p.guest_id), 0))
-        st["board"] = {p.display_name: st["scores"].get(str(p.guest_id), 0) for p in players}
+        player_round = st["rounds"][key]
+        idx = player_round["index"]
+        if idx >= len(player_round["qs"]):
+            raise AppError(409, "quiz_complete", "You have already completed your questions.")
+        ans = int(action.get("answer", -1))
+        if ans == player_round["qs"][idx]["a"]:
+            st["board"][me.display_name] = st["board"].get(me.display_name, 0) + 10
+        player_round["index"] += 1
+        if player_round["index"] >= len(player_round["qs"]):
+            _score(db, room, me.guest_id, me.display_name, st["board"][me.display_name])
+        if all(
+            st["rounds"].get(str(player.guest_id), {}).get("index", 0)
+            >= len(st["rounds"].get(str(player.guest_id), {}).get("qs", []))
+            for player in players
+        ):
+            room.status = "finished"
 
     elif slug == "memory":
         moves, secs = int(action.get("moves", 0)), int(action.get("seconds", 0))

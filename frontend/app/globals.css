@@ -2,13 +2,43 @@
 @tailwind components;
 @tailwind utilities;
 
-:root { color-scheme: light; }
+:root {
+  color-scheme: light;
+  --primary: #0F3D2E;
+  --primary-hover: #17533F;
+  --accent: #CFA94E;
+  --bg: #FAF6EC;
+  --surface: #FFFDF8;
+  --text: #1F241F;
+  --text-muted: #66675C;
+  --text-on-primary: #FAF6EC;
+  --border: #E4D9BC;
+  --success: #1E6B45;
+  --success-bg: #E4F1E9;
+  --info: #1F3A68;
+  --info-bg: #E8EDF7;
+  --request: #5B3A82;
+  --request-bg: #F0EAF6;
+  --new: #0F6266;
+  --new-bg: #E3F1F0;
+  --warning: #9A4D12;
+  --warning-bg: #FBEBDD;
+  --bill: #765710;
+  --bill-bg: #F6E7BD;
+  --danger: #A3242F;
+  --danger-bg: #F8E3E4;
+  --shadow-panel: 0 24px 70px -35px color-mix(in srgb, var(--primary) 80%, transparent);
+  --shadow-card: 0 24px 70px -35px color-mix(in srgb, var(--text) 28%, transparent);
+  --shadow-button: 0 8px 18px -10px color-mix(in srgb, var(--primary) 80%, transparent);
+}
 html { -webkit-text-size-adjust: 100%; }
 body { @apply bg-paper font-sans text-ink antialiased; }
-h1, h2, h3 { @apply font-display tracking-tight; }
-:focus-visible { outline: 2px solid #1F4D3A; outline-offset: 2px; }
+h1, h2, h3 { @apply font-display tracking-tight text-primary; }
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+input:focus, textarea:focus, select:focus { outline: 2px solid var(--primary); outline-offset: 0; }
+[data-sidebar] :focus-visible { outline-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
-.skeleton { @apply animate-pulse rounded-xl bg-line/70; }
+.skeleton { @apply animate-pulse rounded-xl; background-color: color-mix(in srgb, var(--border) 70%, transparent); }
 .pb-safe { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 0.5rem); }
 
 @media (max-width: 639px) {

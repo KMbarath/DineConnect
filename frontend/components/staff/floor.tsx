@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Clock, Users, X } from "lucide-react";
 import { useStaff } from "@/lib/staff";
 import { Badge, Button, Card, ErrorNote, Modal, Skeleton, useToast } from "@/components/ui";
-import { FLOOR, SERVICE_LABEL, StatusBadge } from "./common";
+import { FLOOR, SERVICE_LABEL, STATUS_TONE, StatusBadge } from "./common";
 import { OrderCard } from "./orders";
 import { needsAdditionalTables, SessionSeating } from "./session-seating";
 import { money, pad2, timeAgo } from "@/lib/utils";
@@ -56,13 +56,13 @@ export function FloorBoard() {
     <div className="space-y-5">
       {pending.length > 0 && <section aria-label="Pending requests" className="space-y-2">
         {pending.map((request: any) => (
-          <Card key={request.session_id} className="flex flex-wrap items-center justify-between gap-3 border-saffron bg-[#FBF0D6] p-4">
+          <Card key={request.session_id} className="flex flex-wrap items-center justify-between gap-3 border-request bg-request-bg p-4">
             <div><p className="font-medium">Table {pad2(request.table_number)} · {request.host_name}'s private order{request.party_size ? ` · ${request.party_size} guests` : ""}</p><p className="flex items-center gap-1 text-sm text-muted"><Clock size={14} />{timeAgo(request.since)}</p></div>
             {canApprove ? <div className="flex gap-2"><Button loading={decide.isPending} onClick={() => approveRequest(request)}><Check size={16} />Approve</Button><Button variant="outline" onClick={() => rejectRequest(request)}><X size={16} />Reject</Button></div> : <span className="text-sm font-medium text-muted">Waiting for staff approval</span>}
           </Card>))}
       </section>}
       <div className="flex flex-wrap gap-1.5 text-sm" role="group" aria-label="Filter tables">
-        {["all", ...Object.keys(FLOOR)].map((k) => <button key={k} onClick={() => setFilter(k)} className={cn("min-h-9 rounded-full px-3", filter === k ? "bg-ink text-white" : "bg-line/60")}>{k === "all" ? "All" : FLOOR[k].label}</button>)}
+        {["all", ...Object.keys(FLOOR)].map((k) => <button key={k} onClick={() => setFilter(k)} className={cn("min-h-9 rounded-full px-3", filter === k ? "bg-accent text-text" : "bg-line/60")}>{k === "all" ? "All" : FLOOR[k].label}</button>)}
       </div>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-6">
         {shown.map((t) => (
@@ -114,10 +114,10 @@ function TableDrawer({ id, tables, onClose, onCode }: { id: string | null; table
       {q.isLoading && <Skeleton className="h-48" />}
       {q.error && <ErrorNote error={q.error} />}
       {d && <div className="space-y-4">
-        <div className="flex items-center gap-2"><Badge tone="green">{FLOOR[d.status]?.label}</Badge><span className="text-sm text-muted">Seats {d.table.capacity}</span></div>
+        <div className="flex items-center gap-2"><Badge tone={STATUS_TONE[d.status] || "neutral"}>{FLOOR[d.status]?.label}</Badge><span className="text-sm text-muted">Seats {d.table.capacity}</span></div>
         {!sessions.length && <p className="text-muted">No active private parties. When guests request access, each party appears here separately.</p>}
         {sessions.map((s) => <section key={s.id} className="space-y-3 rounded-2xl border border-line p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-lg">{s.guests.find((g: any) => g.role === "host")?.name || "Guest"}'s private order</h3><p className="text-xs text-muted">{timeAgo(s.started_at)}</p></div><Badge tone="green">{s.status.replace("_", " ")}</Badge></div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-lg">{s.guests.find((g: any) => g.role === "host")?.name || "Guest"}'s private order</h3><p className="text-xs text-muted">{timeAgo(s.started_at)}</p></div><StatusBadge s={s.status} /></div>
           <div className="grid grid-cols-3 gap-2 text-center text-sm"><Card className="p-2"><p className="text-muted">Party seats</p><b>{s.party_size || s.guests.length}</b></Card><Card className="p-2"><p className="text-muted">Duration</p><b>{s.duration_minutes} min</b></Card><Card className="p-2"><p className="text-muted">Bill</p><b>{s.bill ? money(s.bill.total) : "—"}</b></Card></div>
           <p className="text-sm text-muted">Tables: {(s.tables || []).map((table: any) => `Table ${pad2(table.number)} (${table.seats_allocated} seats)`).join(", ")}</p>
           <p className="text-sm text-muted">{s.guests.map((g: any) => g.name + (g.role === "host" ? " (host)" : "")).join(", ")}</p>
@@ -137,7 +137,7 @@ function TableDrawer({ id, tables, onClose, onCode }: { id: string | null; table
             if (result?.code) onCode({ table: s.table_number, code: result.code, ttl: result.expires_in_seconds });
           }}>Approve</Button><Button variant="outline" onClick={() => run(() => api(`/tables/${s.primary_table_id}/approve-session`, { method: "POST", body: { approve: false, session_id: s.id } }), "Rejected")}>Reject</Button></div>}
           {s.status !== "pending" && canManageSessions && <Button variant="outline" size="sm" onClick={async () => { const r = await run(() => api(`/sessions/${s.id}/staff-code`, { method: "POST" })); if (r) onCode({ table: d.table.number, code: r.code, ttl: r.expires_in_seconds }); }}>Generate party code</Button>}
-          {s.service_requests.length > 0 && <section><h3 className="mb-1 text-lg">Service requests</h3><ul className="space-y-2">{s.service_requests.map((r: any) => <li key={r.id} className="flex items-center justify-between gap-2 rounded-xl bg-[#FBE3DC] p-2 text-sm"><span>{SERVICE_LABEL[r.type]}{r.note && ` · ${r.note}`}<span className="block text-xs text-muted">{timeAgo(r.created_at)}</span></span><span className="flex gap-1">{r.status === "open" && <Button size="sm" variant="outline" onClick={() => run(() => api(`/service-requests/${r.id}`, { method: "PATCH", body: { status: "acknowledged" } }))}>On it</Button>}<Button size="sm" onClick={() => run(() => api(`/service-requests/${r.id}`, { method: "PATCH", body: { status: "resolved" } }))}>Done</Button></span></li>)}</ul></section>}
+          {s.service_requests.length > 0 && <section><h3 className="mb-1 text-lg">Service requests</h3><ul className="space-y-2">{s.service_requests.map((r: any) => <li key={r.id} className="flex items-center justify-between gap-2 rounded-xl bg-request-bg p-2 text-sm text-request"><span>{SERVICE_LABEL[r.type]}{r.note && ` · ${r.note}`}<span className="block text-xs text-muted">{timeAgo(r.created_at)}</span></span><span className="flex gap-1">{r.status === "open" && <Button size="sm" variant="outline" onClick={() => run(() => api(`/service-requests/${r.id}`, { method: "PATCH", body: { status: "acknowledged" } }))}>On it</Button>}<Button size="sm" onClick={() => run(() => api(`/service-requests/${r.id}`, { method: "PATCH", body: { status: "resolved" } }))}>Done</Button></span></li>)}</ul></section>}
           {s.cart.items.length > 0 && <section><h3 className="mb-1 text-lg">Private party cart</h3><ul className="text-sm text-muted">{s.cart.items.map((i: any) => <li key={i.id}>{i.quantity}× {i.name} <span className="text-xs">— {i.added_by}</span></li>)}</ul></section>}
           <section><h3 className="mb-1 text-lg">Orders</h3>{s.orders.length === 0 ? <p className="text-sm text-muted">No orders yet.</p> : <div className="space-y-3">{s.orders.map((o: any) => <OrderCard key={o.id} o={o} />)}</div>}</section>
           {s.bill && <section><h3 className="mb-1 text-lg">Private bill</h3><p className="text-sm">{money(s.bill.total)} total · paid {money(s.bill.amount_paid)} · <StatusBadge s={s.bill.status} /></p></section>}

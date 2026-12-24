@@ -21,7 +21,7 @@ export function OnlineStore() {
   const [customer, setCustomer] = useState<CustomerAccount | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const restaurant = useQuery({ queryKey: ["online-restaurant"], queryFn: () => request("/customer/restaurant") });
+  const restaurant = useQuery({ queryKey: ["online-restaurant"], queryFn: () => request("/customer/restaurant"), refetchInterval: 60_000 });
   const menu = useQuery({
     queryKey: ["online-menu", restaurant.data?.slug],
     queryFn: () => request(`/menu?restaurant=${encodeURIComponent(restaurant.data.slug)}`),
@@ -42,9 +42,11 @@ export function OnlineStore() {
     `${item.name} ${item.description || ""}`.toLowerCase().includes(query.trim().toLowerCase())), [menu.data, query]);
   const count = cart.reduce((sum, line) => sum + line.quantity, 0);
   const total = cart.reduce((sum, line) => sum + Number(line.price) * line.quantity, 0);
+  const orderStatus = restaurant.data?.online_order_status;
+  const canOrder = orderStatus?.is_open ?? true;
 
   const add = (dish: any) => {
-    if (!dish.available) return;
+    if (!dish.available || !canOrder) return;
     setCart((existing) => {
       const line = existing.find((item) => item.id === dish.id);
       return line
@@ -63,6 +65,10 @@ export function OnlineStore() {
     const auth = loadCustomer();
     if (!auth) {
       window.location.href = "/customer/login?next=%2Forder";
+      return;
+    }
+    if (!canOrder) {
+      setError(orderStatus?.message || "Online ordering is currently closed.");
       return;
     }
     const form = new FormData(event.currentTarget);
@@ -91,14 +97,18 @@ export function OnlineStore() {
 
   return (
     <main className="min-h-dvh bg-paper">
-      <section className="bg-forest px-4 py-10 text-white sm:py-14">
+      <section className="bg-forest px-4 py-10 text-on-primary sm:py-14">
         <div className="mx-auto max-w-6xl">
-          <p className="text-sm font-medium text-white/70">Order directly from</p>
-          <h1 className="mt-1 font-display text-4xl sm:text-5xl">{restaurant.data?.name || "Our restaurant"}</h1>
-          <p className="mt-3 max-w-xl text-sm leading-6 text-white/75">Fresh from our kitchen, ready for pickup or delivered to your door. This online menu is separate from table QR ordering.</p>
+          <p className="text-sm font-medium text-on-primary/70">Order directly from</p>
+          <h1 className="mt-1 font-display text-4xl text-on-primary sm:text-5xl">{restaurant.data?.name || "Our restaurant"}</h1>
+          <p className="mt-3 max-w-xl text-sm leading-6 text-on-primary/75">Fresh from our kitchen, ready for pickup or delivered to your door. This online menu is separate from table QR ordering.</p>
+          {orderStatus && <p role="status" className={`mt-4 inline-flex rounded-full px-3 py-1.5 text-sm font-medium ${canOrder ? "bg-surface/15 text-on-primary" : "bg-surface text-forest"}`}>
+            <span aria-hidden className={`mr-2 mt-1.5 h-2 w-2 rounded-full ${canOrder ? "bg-success" : "bg-warning"}`} />
+            {orderStatus.message}
+          </p>}
           <div className="mt-6 flex flex-wrap gap-3">
-            <Link href="/customer/reservations" className="inline-flex min-h-11 items-center rounded-xl border border-white/30 px-4 text-sm font-medium hover:bg-white/10">Reserve a table</Link>
-            {customer && <Link href="/customer/orders" className="inline-flex min-h-11 items-center rounded-xl border border-white/30 px-4 text-sm font-medium hover:bg-white/10">My orders</Link>}
+            <Link href="/customer/reservations" className="inline-flex min-h-11 items-center rounded-xl border border-on-primary/30 px-4 text-sm font-medium hover:bg-surface/10">Reserve a table</Link>
+            {customer && <Link href="/customer/orders" className="inline-flex min-h-11 items-center rounded-xl border border-on-primary/30 px-4 text-sm font-medium hover:bg-surface/10">My orders</Link>}
           </div>
         </div>
       </section>
@@ -109,7 +119,7 @@ export function OnlineStore() {
           <div className="relative w-full sm:max-w-xs"><Search size={17} className="absolute left-3 top-3 text-muted" /><Input aria-label="Search dishes" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search dishes" className="pl-9" /></div>
         </div>
         {menu.isLoading && <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-36" />)}</div>}
-        {menu.error && <p role="alert" className="rounded-xl bg-[#FBEDE9] p-4 text-sm text-danger">{(menu.error as Error).message}</p>}
+        {menu.error && <p role="alert" className="rounded-xl bg-[var(--danger-bg)] p-4 text-sm text-danger">{(menu.error as Error).message}</p>}
         {!menu.isLoading && !menu.error && items.length === 0 && <Empty title="No dishes found" hint="Try another search." />}
         <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {items.map((dish: any) => (
@@ -121,7 +131,7 @@ export function OnlineStore() {
                   {dish.description && <p className="mt-1 line-clamp-2 text-sm text-muted">{dish.description}</p>}
                   <div className="mt-auto flex items-center justify-between gap-2 pt-2">
                     <span className="font-semibold">{money(dish.price)}</span>
-                    <Button size="sm" variant="soft" disabled={!dish.available} onClick={() => add(dish)}>{dish.available ? <><Plus size={15} />Add</> : "Unavailable"}</Button>
+                    <Button size="sm" variant="soft" disabled={!dish.available || !canOrder} onClick={() => add(dish)}>{!canOrder ? "Closed" : dish.available ? <><Plus size={15} />Add</> : "Unavailable"}</Button>
                   </div>
                 </div>
               </Card>
@@ -133,7 +143,7 @@ export function OnlineStore() {
       <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-card/95 p-3 pb-safe backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
           <div className="text-sm"><p className="font-semibold">{count} {count === 1 ? "item" : "items"}</p><p className="text-muted">{money(total)}</p></div>
-          <Button size="lg" disabled={!count} onClick={() => { setError(""); setCheckout(true); }}><ShoppingBag size={18} />Review order</Button>
+          <Button size="lg" disabled={!count || !canOrder} onClick={() => { setError(""); setCheckout(true); }}><ShoppingBag size={18} />Review order</Button>
         </div>
       </div>
 
@@ -156,12 +166,12 @@ export function OnlineStore() {
           </fieldset>
           {customer ? <p className="text-sm text-muted">Ordering as {customer.full_name} · {customer.email}</p> : <p className="rounded-xl bg-forest-soft p-3 text-sm text-forest">Sign in or create a customer account to place your order. <Link className="font-semibold underline" href="/customer/login?next=%2Forder">Sign in</Link> · <Link className="font-semibold underline" href="/customer/signup?next=%2Forder">Sign up</Link></p>}
           <div><Label htmlFor="order-phone">Phone number</Label><Input id="order-phone" name="phone" type="tel" required minLength={7} maxLength={30} defaultValue={customer?.phone || ""} /></div>
-          {fulfillment === "delivery" && <div><Label htmlFor="delivery-address">Delivery address</Label><textarea id="delivery-address" name="delivery_address" required maxLength={1000} rows={3} className="w-full rounded-xl border border-line bg-white p-3 text-sm" placeholder="House/flat, street, area, city and postcode" /></div>}
+          {fulfillment === "delivery" && <div><Label htmlFor="delivery-address">Delivery address</Label><textarea id="delivery-address" name="delivery_address" required maxLength={1000} rows={3} className="w-full rounded-xl border border-line bg-surface p-3 text-sm" placeholder="House/flat, street, area, city and postcode" /></div>}
           <div><Label htmlFor="order-note">Order note (optional)</Label><Input id="order-note" name="note" maxLength={500} placeholder="Anything the restaurant should know?" /></div>
-          {error && <p role="alert" className="rounded-xl bg-[#FBEDE9] p-3 text-sm text-danger">{error}</p>}
+          {error && <p role="alert" className="rounded-xl bg-[var(--danger-bg)] p-3 text-sm text-danger">{error}</p>}
           <div className="flex items-center justify-between border-t border-line pt-3"><span className="font-semibold">Subtotal</span><span className="font-semibold">{money(total)}</span></div>
           <p className="text-xs text-muted">Taxes and charges are calculated when the restaurant confirms the order. Payment is handled at pickup or delivery.</p>
-          <Button type="submit" className="w-full" loading={busy} disabled={!cart.length || !customer}>Place {fulfillment} order</Button>
+          <Button type="submit" className="w-full" loading={busy} disabled={!cart.length || !customer || !canOrder}>Place {fulfillment} order</Button>
         </form>
       </Modal>
     </main>

@@ -5,8 +5,19 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays } from "lucide-react";
 import { request } from "@/lib/api";
 import { customerRequest, CustomerAccount, loadCustomer } from "@/lib/customer";
-import { Button, Card, Empty, Input, Label, Skeleton } from "@/components/ui";
+import { Badge, Button, Card, Empty, Input, Label, Skeleton } from "@/components/ui";
 import { useToast } from "@/components/ui";
+
+const RESERVATION_TONE: Record<string, "neutral" | "green" | "red" | "blue" | "bill"> = {
+  booked: "bill",
+  awaiting_confirmation: "bill",
+  restaurant_confirmed: "blue",
+  confirmed: "blue",
+  checked_in: "blue",
+  completed: "green",
+  cancelled: "red",
+  no_show: "red",
+};
 
 function localDateTime(hoursAhead: number) {
   const date = new Date(Date.now() + hoursAhead * 60 * 60 * 1000);
@@ -71,7 +82,7 @@ function ReservationList() {
   if (!customer) return <Card className="p-6 text-center">
     <h1 className="font-display text-3xl">Reserve a table</h1>
     <p className="mx-auto mt-2 max-w-md text-sm text-muted">Sign in or create a customer account to book a table and get an email reminder before your visit.</p>
-    <div className="mt-5 flex justify-center gap-3"><Link className="rounded-xl bg-forest px-4 py-3 text-sm font-medium text-white" href="/customer/login?next=%2Fcustomer%2Freservations">Sign in</Link><Link className="rounded-xl border border-line px-4 py-3 text-sm font-medium" href="/customer/signup?next=%2Fcustomer%2Freservations">Create account</Link></div>
+    <div className="mt-5 flex justify-center gap-3"><Link className="rounded-xl bg-forest px-4 py-3 text-sm font-medium text-on-primary" href="/customer/login?next=%2Fcustomer%2Freservations">Sign in</Link><Link className="rounded-xl border border-line px-4 py-3 text-sm font-medium" href="/customer/signup?next=%2Fcustomer%2Freservations">Create account</Link></div>
   </Card>;
 
   return <div className="grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
@@ -82,9 +93,9 @@ function ReservationList() {
         <div><Label htmlFor="party-size">Number of guests</Label><Input id="party-size" type="number" min={1} max={50} required value={partySize} onChange={(e) => setPartySize(e.target.value)} /></div>
         <div><Label htmlFor="reservation-phone">Phone number</Label><Input id="reservation-phone" type="tel" minLength={7} maxLength={30} required value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
         <div><Label htmlFor="reservation-note">Note (optional)</Label><Input id="reservation-note" maxLength={500} placeholder="Accessibility or seating request" value={note} onChange={(e) => setNote(e.target.value)} /></div>
-        {error && <p role="alert" className="rounded-xl bg-[#FBEDE9] p-3 text-sm text-danger">{error}</p>}
-        {reservationSettings.isError && <p role="alert" className="rounded-xl bg-[#FBEDE9] p-3 text-sm text-danger">We couldn’t check whether reservations are available. Please refresh and try again.</p>}
-        {!reservationSettings.isLoading && !reservationSettings.isError && !reservationsEnabled && <p role="status" className="rounded-xl bg-[#FBEDE9] p-3 text-sm text-danger">Reservations are temporarily unavailable because email reminders are not configured. Please contact the restaurant.</p>}
+        {error && <p role="alert" className="rounded-xl bg-[var(--danger-bg)] p-3 text-sm text-danger">{error}</p>}
+        {reservationSettings.isError && <p role="alert" className="rounded-xl bg-[var(--danger-bg)] p-3 text-sm text-danger">We couldn’t check whether reservations are available. Please refresh and try again.</p>}
+        {!reservationSettings.isLoading && !reservationSettings.isError && !reservationsEnabled && <p role="status" className="rounded-xl bg-[var(--danger-bg)] p-3 text-sm text-danger">Reservations are temporarily unavailable because email reminders are not configured. Please contact the restaurant.</p>}
         <Button type="submit" className="w-full" loading={busy} disabled={busy || !reservationsEnabled}>Reserve table</Button>
       </form>
       <p className="mt-4 text-xs leading-5 text-muted">When reservations are available, tables are held for 90 minutes. We’ll email you 15 minutes before your booking. Confirm that you’re coming by the booked time, or the table will be released.</p>
@@ -93,10 +104,10 @@ function ReservationList() {
     <section>
       <h2 className="mb-3 font-display text-2xl">Your reservations</h2>
       {q.isLoading && <Skeleton className="h-40" />}
-      {q.error && <p role="alert" className="rounded-xl bg-[#FBEDE9] p-4 text-sm text-danger">{(q.error as Error).message}</p>}
+      {q.error && <p role="alert" className="rounded-xl bg-[var(--danger-bg)] p-4 text-sm text-danger">{(q.error as Error).message}</p>}
       {!q.isLoading && !q.error && !q.data?.data.length && <Empty title="No reservations yet" hint="Your upcoming and past bookings will appear here." />}
       <ul className="space-y-3">{(q.data?.data || []).map((r: any) => <li key={r.id}><Card className="p-4">
-        <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-semibold">{new Date(r.starts_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</p><p className="mt-1 text-sm text-muted">{r.party_size} guests · Table {r.table_number}</p></div><span className="rounded-full bg-forest-soft px-2.5 py-1 text-xs font-medium capitalize text-forest">{r.status.replaceAll("_", " ")}</span></div>
+        <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-semibold">{new Date(r.starts_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</p><p className="mt-1 text-sm text-muted">{r.party_size} guests · Table {r.table_number}</p></div><Badge tone={RESERVATION_TONE[r.status] || "neutral"} className="capitalize">{r.status.replaceAll("_", " ")}</Badge></div>
         {r.status === "booked" || r.status === "restaurant_confirmed" || r.status === "awaiting_confirmation" || r.status === "confirmed" ? <Button className="mt-3" size="sm" variant="outline" onClick={() => cancel(r.id)}>Cancel reservation</Button> : null}
       </Card></li>)}</ul>
     </section>

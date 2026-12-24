@@ -799,6 +799,35 @@ def test_game_room_other_table_blocked_and_no_secret_leak(client, waiter, table_
     assert client.post(f"{API}/games/rooms/{rw['id']}/join", headers=b).status_code == 200
 
 
+def test_quiz_players_receive_separate_question_sequences(client, waiter, table_ids, db):
+    from app.models import GameRoom
+
+    _, host, _ = open_table(client, waiter, table_ids[2])
+    _, other_player, _ = open_table(client, waiter, table_ids[3])
+    room = client.post(
+        f"{API}/games/rooms",
+        json={"game": "quiz", "scope": "restaurant"},
+        headers=host,
+    ).json()
+    joined = client.post(f"{API}/games/rooms/{room['id']}/join", headers=other_player).json()
+    assert room["state"]["current"]["q"] != joined["state"]["current"]["q"]
+
+    game_room = db.get(GameRoom, uuid.UUID(room["id"]))
+    host_round = game_room.state["rounds"][room["players"][0]["guest_id"]]
+    answer = host_round["qs"][0]["a"]
+    moved = client.post(
+        f"{API}/games/rooms/{room['id']}/action",
+        json={"answer": answer},
+        headers=host,
+    )
+    assert moved.status_code == 200
+    assert moved.json()["state"]["index"] == 1
+
+    other_state = client.get(f"{API}/games/rooms/{room['id']}", headers=other_player).json()["state"]
+    assert other_state["index"] == 0
+    assert other_state["current"]["q"] == joined["state"]["current"]["q"]
+
+
 def test_analytics_uses_real_data(client, owner):
     o = client.get(f"{API}/analytics/overview", headers=owner).json()
     assert Decimal(o["revenue"]) > 0 and o["total_orders"] > 0          # produced by the tests above

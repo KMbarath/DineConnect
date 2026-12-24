@@ -12,6 +12,8 @@ import { money, pad2 } from "@/lib/utils";
 
 function useRefetch(keys: string[]) { const qc = useQueryClient(); return () => keys.forEach((k) => qc.invalidateQueries({ queryKey: [k] })); }
 function useAct() { const toast = useToast(); return async (fn: () => Promise<any>, ok?: string) => { try { const r = await fn(); if (ok) toast(ok, "success"); return r ?? true; } catch (e: any) { toast(e.message, "error"); return false; } }; }
+const onlineWeekdays = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] as const;
+const defaultOnlineHours = () => Object.fromEntries(onlineWeekdays.map((day) => [day, { closed: false, opens_at: "09:00", closes_at: "21:00" }]));
 
 /* ---------------- Tables & QR ---------------- */
 export function TablesManager() {
@@ -96,7 +98,7 @@ export function MenuManager() {
             {manager && <><Button size="sm" variant="ghost" aria-label={`Edit ${i.name}`} onClick={() => setEdit(i)}><Pencil size={15} /></Button><Button size="sm" variant="ghost" aria-label={`Delete ${i.name}`} onClick={() => confirm(`Delete “${i.name}”?`) && act(async () => { await api(`/manage/items/${i.id}`, { method: "DELETE" }); refetch(); }, "Dish deleted")}><Trash2 size={15} /></Button></>}</div></div></Card>))}</div>
     <Modal open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? "Edit dish" : "New dish"}><form onSubmit={save} className="space-y-3" noValidate>
       <div><Label htmlFor="in">Name</Label><Input id="in" {...f.register("name")} /><FieldError msg={f.formState.errors.name?.message as string} /></div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><div><Label htmlFor="ic">Category</Label><select id="ic" className="min-h-11 w-full rounded-xl border border-line bg-white px-3" {...f.register("category_id")}>{cats.data?.data.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div><div><Label htmlFor="ip">Price (₹)</Label><Input id="ip" type="number" step="0.01" {...f.register("price")} /><FieldError msg={f.formState.errors.price?.message as string} /></div></div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><div><Label htmlFor="ic">Category</Label><select id="ic" className="min-h-11 w-full rounded-xl border border-line bg-surface px-3" {...f.register("category_id")}>{cats.data?.data.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div><div><Label htmlFor="ip">Price (₹)</Label><Input id="ip" type="number" step="0.01" {...f.register("price")} /><FieldError msg={f.formState.errors.price?.message as string} /></div></div>
       <div><Label htmlFor="id">Description</Label><Textarea id="id" rows={2} {...f.register("description")} /></div>
       <div><Label htmlFor="img">Photo URL</Label><Input id="img" placeholder="https://…" {...f.register("image_url")} /><FieldError msg={f.formState.errors.image_url?.message as string} /></div>
       <div><Label htmlFor="ing">Ingredients (comma separated)</Label><Input id="ing" {...f.register("ingredients")} /></div><div><Label htmlFor="alg">Allergens (comma separated)</Label><Input id="alg" {...f.register("allergens")} /></div>
@@ -128,13 +130,13 @@ export function StaffManager() {
     <table className="mobile-stack-table w-full text-left text-sm sm:min-w-[34rem]"><thead className="text-muted"><tr><th className="py-2">Name</th><th>Role</th><th>Status</th><th /></tr></thead><tbody className="divide-y divide-line">{q.data.data.map((s: any) => {
       const ownerAccount = s.role === "owner";
       return <tr key={s.id}><td data-label="Name" className="py-3">{s.full_name}<span className="block text-xs text-muted">{s.email}</span></td>
-        <td data-label="Role">{ownerAccount ? <span className="capitalize">Owner</span> : <select aria-label={`Role for ${s.full_name}`} className="min-h-9 rounded-lg border border-line bg-white px-2 capitalize" value={s.role} disabled={s.user_id === me.id} onChange={(e) => act(async () => { await api(`/manage/staff/${s.id}`, { method: "PATCH", body: { role: e.target.value } }); refetch(); }, "Role updated")}>{assignableRoles.map((r) => <option key={r} value={r}>{r}</option>)}</select>}</td>
+        <td data-label="Role">{ownerAccount ? <span className="capitalize">Owner</span> : <select aria-label={`Role for ${s.full_name}`} className="min-h-9 rounded-lg border border-line bg-surface px-2 capitalize" value={s.role} disabled={s.user_id === me.id} onChange={(e) => act(async () => { await api(`/manage/staff/${s.id}`, { method: "PATCH", body: { role: e.target.value } }); refetch(); }, "Role updated")}>{assignableRoles.map((r) => <option key={r} value={r}>{r}</option>)}</select>}</td>
         <td data-label="Status">{s.is_active ? <Badge tone="green">Active</Badge> : <Badge tone="red">Disabled</Badge>}</td>
         <td data-label="Actions" className="space-x-1 text-right">{ownerAccount ? !s.is_active && s.user_id !== me.id && <Button size="sm" variant="outline" onClick={() => act(async () => { await api(`/manage/staff/${s.id}`, { method: "PATCH", body: { is_active: true } }); refetch(); })}>Enable</Button> : s.user_id !== me.id && <><Button size="sm" variant="outline" onClick={() => act(async () => { await api(`/manage/staff/${s.id}`, { method: "PATCH", body: { is_active: !s.is_active } }); refetch(); })}>{s.is_active ? "Disable" : "Enable"}</Button><Button size="sm" variant="ghost" onClick={() => { const p = window.prompt("New password (min 8 characters)"); if (p) act(async () => { await api(`/manage/staff/${s.id}`, { method: "PATCH", body: { password: p } }); }, "Password reset"); }}>Reset password</Button><Button size="sm" variant="danger" aria-label={`Delete ${s.full_name}`} onClick={() => { if (confirm(`Remove ${s.full_name} from this restaurant? Their access will end immediately.`)) act(async () => { await api(`/manage/staff/${s.id}`, { method: "DELETE" }); refetch(); }, "Staff account deleted"); }}><Trash2 size={15} />Delete</Button></>}</td></tr>;
     })}</tbody></table>
     <Modal open={adding} onClose={() => setAdding(false)} title="Add staff member"><form className="space-y-3" onSubmit={f.handleSubmit(async (v) => { if (await act(async () => { await api("/manage/staff", { method: "POST", body: v }); refetch(); }, "Staff member added")) { setAdding(false); f.reset(); } })} noValidate>
       {(["full_name", "email", "password"] as const).map((k) => <div key={k}><Label htmlFor={k}>{k === "full_name" ? "Full name" : k === "email" ? "Email" : "Temporary password"}</Label><Input id={k} type={k === "password" ? "password" : k === "email" ? "email" : "text"} autoComplete="off" {...f.register(k)} /><FieldError msg={f.formState.errors[k]?.message as string} /></div>)}
-      <div><Label htmlFor="role">Role</Label><select id="role" className="min-h-11 w-full rounded-xl border border-line bg-white px-3 capitalize" {...f.register("role")}>{assignableRoles.map((r) => <option key={r} value={r}>{r}</option>)}</select></div><Button type="submit" className="w-full">Add</Button></form></Modal></div>);
+      <div><Label htmlFor="role">Role</Label><select id="role" className="min-h-11 w-full rounded-xl border border-line bg-surface px-3 capitalize" {...f.register("role")}>{assignableRoles.map((r) => <option key={r} value={r}>{r}</option>)}</select></div><Button type="submit" className="w-full">Add</Button></form></Modal></div>);
 }
 
 /* ---------------- Settings ---------------- */
@@ -142,9 +144,10 @@ export function SettingsForm() {
   const { api, can } = useStaff(); const act = useAct(); const qc = useQueryClient(); const toast = useToast();
   const q = useQuery({ queryKey: ["m-settings"], queryFn: () => api("/manage/settings") });
   const manager = can("owner");
-  const s = useForm<any>(); const w = useForm<any>(); const r = useForm<any>();
+  const s = useForm<any>(); const w = useForm<any>(); const r = useForm<any>(); const online = useForm<any>();
+  const [hoursConfigured, setHoursConfigured] = useState(false);
   const [logoUploading, setLogoUploading] = useState(false);
-  useEffect(() => { if (q.data) { s.reset(q.data.settings); w.reset(q.data.wifi || { ssid: "", password: "", security: "WPA2", instructions: "", is_enabled: true }); r.reset(q.data.restaurant); } }, [q.data]); // eslint-disable-line
+  useEffect(() => { if (q.data) { s.reset(q.data.settings); w.reset(q.data.wifi || { ssid: "", password: "", security: "WPA2", instructions: "", is_enabled: true }); r.reset(q.data.restaurant); const hours = q.data.settings.online_hours; setHoursConfigured(hours !== null); online.reset({ enabled: q.data.settings.online_orders_enabled, hours: hours || defaultOnlineHours() }); } }, [q.data]); // eslint-disable-line
   if (q.isLoading) return <Skeleton className="h-60" />;
   if (q.error) return <ErrorNote error={q.error} retry={() => q.refetch()} />;
   const done = () => qc.invalidateQueries({ queryKey: ["m-settings"] });
@@ -186,6 +189,37 @@ export function SettingsForm() {
     <Card className="p-5"><h2 className="mb-3 text-xl">Billing & sessions</h2><form className="grid grid-cols-1 gap-3 sm:grid-cols-2" onSubmit={s.handleSubmit((v: any) => act(async () => { await api("/manage/settings", { method: "PUT", body: { tax_percent: Number(v.tax_percent), service_charge_percent: Number(v.service_charge_percent), discount_percent: Number(v.discount_percent), session_code_length: Number(v.session_code_length), session_code_ttl_minutes: Number(v.session_code_ttl_minutes), session_idle_expiry_hours: Number(v.session_idle_expiry_hours) } }); done(); }, "Settings saved"))}>
       {([["tax_percent", "Tax %"], ["service_charge_percent", "Service charge %"], ["discount_percent", "Standing discount %"], ["session_code_length", "Table code digits (4–10)"], ["session_code_ttl_minutes", "Code valid for (min)"], ["session_idle_expiry_hours", "Idle session expiry (h)"]] as const).map(([k, l]) => <div key={k}><Label htmlFor={k}>{l}</Label><Input id={k} type="number" step="0.01" disabled={!manager} {...s.register(k)} /></div>)}
       {manager && <Button type="submit" className="col-span-1 sm:col-span-2">Save</Button>}</form></Card>
+    <Card className="p-5"><h2 className="mb-1 text-xl">Online order availability</h2><p className="mb-4 text-sm text-muted">Customers can place orders only while online ordering is enabled and within these hours.</p>
+      <form className="space-y-4" onSubmit={online.handleSubmit((values: any) => act(async () => {
+        const hours = hoursConfigured ? Object.fromEntries(onlineWeekdays.map((day) => [day, {
+          closed: Boolean(values.hours[day].closed),
+          opens_at: values.hours[day].closed ? null : values.hours[day].opens_at,
+          closes_at: values.hours[day].closed ? null : values.hours[day].closes_at,
+        }])) : null;
+        await api("/manage/online-order-settings", { method: "PUT", body: { enabled: values.enabled, hours } });
+        done();
+      }, "Online order availability saved"))}>
+        <label className="flex min-h-11 items-center gap-2"><input type="checkbox" disabled={!manager} {...online.register("enabled")} />Accept online orders</label>
+        <label className="flex min-h-11 items-center gap-2">
+          <input type="checkbox" checked={hoursConfigured} disabled={!manager} onChange={(event) => setHoursConfigured(event.target.checked)} />
+          Use weekly opening hours
+        </label>
+        {!hoursConfigured && <p className="text-xs text-muted">When weekly hours are off, enabled online ordering is available all day.</p>}
+        {hoursConfigured && <div className="space-y-2">
+          {onlineWeekdays.map((day) => {
+            const closed = online.watch(`hours.${day}.closed`);
+            return <div key={day} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-xl border border-line p-2 sm:grid-cols-[minmax(5rem,1fr)_auto_minmax(5.5rem,1fr)_minmax(5.5rem,1fr)]">
+              <span className="text-sm capitalize">{day}</span>
+              <label className="flex items-center gap-1 text-xs text-muted"><input aria-label={`${day} closed`} type="checkbox" disabled={!manager} {...online.register(`hours.${day}.closed`)} />Closed</label>
+              <Input aria-label={`${day} opens`} type="time" disabled={!manager || closed} {...online.register(`hours.${day}.opens_at`)} />
+              <Input aria-label={`${day} closes`} type="time" disabled={!manager || closed} {...online.register(`hours.${day}.closes_at`)} />
+            </div>;
+          })}
+          <p className="text-xs text-muted">Set each day’s opening and closing times in the restaurant’s local timezone. Closing times may be after midnight.</p>
+        </div>}
+        {manager && <Button type="submit">Save online order settings</Button>}
+      </form>
+    </Card>
     <Card className="p-5"><h2 className="mb-3 text-xl">Wi-Fi for guests</h2><form className="space-y-3" onSubmit={w.handleSubmit((v: any) => act(async () => { await api("/manage/wifi", { method: "PUT", body: v }); done(); }, "Wi-Fi saved"))}>
       <div><Label htmlFor="ssid">Network name</Label><Input id="ssid" disabled={!manager} {...w.register("ssid")} /></div><div><Label htmlFor="wp">Password</Label><Input id="wp" disabled={!manager} {...w.register("password")} /></div><div><Label htmlFor="wi">Instructions</Label><Textarea id="wi" rows={2} disabled={!manager} {...w.register("instructions")} /></div>
       <label className="flex min-h-11 items-center gap-2"><input type="checkbox" disabled={!manager} {...w.register("is_enabled")} />Show to guests</label>{manager && <Button type="submit">Save Wi-Fi</Button>}</form></Card>

@@ -32,10 +32,10 @@ export default function TableLanding() {
     <main>
       <div className="relative h-52 overflow-hidden bg-forest" style={r.cover_url ? { backgroundImage: `url(${r.cover_url})`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}>
         <div className="absolute inset-0 bg-gradient-to-t from-forest-dark/90 to-forest-dark/10" />
-        <div className="absolute inset-x-0 bottom-0 p-6 text-white">
+        <div className="absolute inset-x-0 bottom-0 p-6 text-on-primary">
           {r.logo_url && <img src={r.logo_url} alt="" className="mb-3 h-10 w-10 rounded-full object-cover" />}
-          <h1 className="text-3xl leading-tight">Welcome to {r.name}!</h1>
-          {r.tagline && <p className="mt-1 text-sm text-white/80">{r.tagline}</p>}
+          <h1 className="text-3xl leading-tight text-on-primary">Welcome to {r.name}!</h1>
+          {r.tagline && <p className="mt-1 text-sm text-on-primary/80">{r.tagline}</p>}
         </div>
       </div>
       <div className="space-y-4 p-6">

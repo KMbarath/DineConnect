@@ -26,7 +26,12 @@ export default function GamePage() {
     if (!roomId || !guest) { setRoom(null); return; }
     call(`/games/rooms/${roomId}`).then(setRoom).catch((e: any) => toast(e.message, "error"));
     send({ action: "subscribe_game", room_id: roomId });
-    const h = (e: any) => { const d = e.detail; if (d.event === "game_state_updated" && d.data.room.id === roomId) setRoom(d.data.room); };
+    const h = (e: any) => {
+      const d = e.detail;
+      if (d.event === "game_state_updated" && d.data.room.id === roomId) {
+        call(`/games/rooms/${roomId}`).then(setRoom).catch((error: any) => toast(error.message, "error"));
+      }
+    };
     window.addEventListener("game-event", h);
     return () => window.removeEventListener("game-event", h);
   }, [roomId, guest, connected]); // eslint-disable-line
@@ -47,8 +52,8 @@ export default function GamePage() {
       <h1 className="text-2xl">{game.name}</h1>
       {roomId ? (room ? <Card className="space-y-4 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted"><span>{room.scope === "restaurant" ? "Restaurant-wide" : room.scope === "table" ? "Your table" : "Solo"} · {room.status}</span><span>{room.players.map((p: any) => p.name).join(", ")}</span></div>
-        {room.status === "waiting" && <p className="rounded-xl bg-[#F6E7C6] p-3 text-sm">Waiting for {room.min_players - room.players.length} more player(s). Ask someone at your table to open this game and join your room.</p>}
-        <GameBoard room={room} me={guest.guestId} act={act} />
+        {room.status === "waiting" && <p className="rounded-xl bg-[var(--bill-bg)] p-3 text-sm">Waiting for {room.min_players - room.players.length} more player(s). Ask someone at your table to open this game and join your room.</p>}
+        <GameBoard key={room.id} room={room} me={guest.guestId} act={act} />
         {room.status === "finished" && <Button className="w-full" onClick={() => create(room.scope)}>Play again</Button>}
       </Card> : <Skeleton className="h-60" />) : <>
         <div className="grid gap-2">

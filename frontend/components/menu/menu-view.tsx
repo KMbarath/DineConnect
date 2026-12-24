@@ -122,12 +122,12 @@ export function MenuView({ initialCategory }: { initialCategory?: string }) {
         <div className="relative"><Search size={18} className="absolute left-3 top-3 text-muted" /><Input aria-label="Search the menu" className="pl-10" placeholder="Search dishes" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1" role="tablist" aria-label="Categories">
           {[{ slug: undefined, name: "All" }, ...(menu.data?.categories || [])].map((c: any) => (
-            <button key={c.name} role="tab" aria-selected={cat === c.slug} onClick={() => setCat(c.slug)} className={cn("min-h-10 shrink-0 rounded-full border px-4 text-sm", cat === c.slug ? "border-forest bg-forest text-white" : "border-line bg-card")}>{c.name}</button>
+            <button key={c.name} role="tab" aria-selected={cat === c.slug} onClick={() => setCat(c.slug)} className={cn("min-h-10 shrink-0 rounded-full border px-4 text-sm", cat === c.slug ? "border-accent bg-accent text-text" : "border-line bg-card text-primary")}>{c.name}</button>
           ))}
         </div>
         <div className="flex items-center gap-2 text-sm">
-          {(["all", "veg", "nonveg"] as const).map((k) => <button key={k} onClick={() => setVeg(k)} className={cn("min-h-9 rounded-full px-3", veg === k ? "bg-ink text-white" : "bg-line/60")}>{k === "all" ? "All" : k === "veg" ? "Veg" : "Non-veg"}</button>)}
-          <button onClick={() => setMild(!mild)} className={cn("min-h-9 rounded-full px-3", mild ? "bg-ink text-white" : "bg-line/60")}>Mild</button>
+          {(["all", "veg", "nonveg"] as const).map((k) => <button key={k} onClick={() => setVeg(k)} className={cn("min-h-9 rounded-full px-3", veg === k ? "bg-accent text-text" : "bg-line/60")}>{k === "all" ? "All" : k === "veg" ? "Veg" : "Non-veg"}</button>)}
+          <button onClick={() => setMild(!mild)} className={cn("min-h-9 rounded-full px-3", mild ? "bg-accent text-text" : "bg-line/60")}>Mild</button>
           <select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value)} className="ml-auto min-h-9 rounded-full border border-line bg-card px-2 text-sm">
             <option value="recommended">Recommended</option><option value="popular">Most popular</option><option value="price_asc">Price: low to high</option><option value="price_desc">Price: high to low</option>
           </select>

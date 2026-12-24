@@ -33,7 +33,7 @@ export default function Join() {
       <form onSubmit={submit} className="space-y-4" noValidate>
         <div><Label htmlFor="n">Your name</Label><Input id="n" autoComplete="given-name" {...f.register("display_name")} /><FieldError msg={f.formState.errors.display_name?.message} /></div>
         <div><Label htmlFor="c">Table code</Label><Input id="c" inputMode="numeric" autoComplete="one-time-code" maxLength={10} className="text-center font-display text-2xl tracking-[0.3em]" {...f.register("code")} /><FieldError msg={f.formState.errors.code?.message} /></div>
-        {err && <p role="alert" className="rounded-xl bg-[#FBEDE9] p-3 text-sm text-danger">{err.message}</p>}
+        {err && <p role="alert" className="rounded-xl bg-[var(--danger-bg)] p-3 text-sm text-danger">{err.message}</p>}
         <Button size="lg" className="w-full" loading={busy} disabled={locked} type="submit">Join table</Button>
       </form>
     </main>

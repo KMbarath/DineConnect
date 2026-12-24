@@ -8,11 +8,11 @@ export const Button = React.forwardRef<HTMLButtonElement, BtnProps>(({ className
   <button ref={ref} disabled={disabled || loading} className={cn(
     "inline-flex items-center justify-center gap-2 rounded-xl font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 select-none",
     size === "sm" && "min-h-9 px-3 text-sm", size === "md" && "min-h-11 px-4 text-[15px]", size === "lg" && "min-h-12 px-6 text-base",
-    variant === "primary" && "bg-forest text-white hover:bg-forest-dark",
-    variant === "soft" && "bg-forest-soft text-forest hover:bg-[#d3e5da]",
-    variant === "outline" && "border border-line bg-card text-ink hover:bg-paper",
+    variant === "primary" && "bg-forest text-on-primary hover:bg-forest-dark",
+    variant === "soft" && "border border-line bg-surface text-primary hover:bg-bg",
+    variant === "outline" && "border border-line bg-surface text-primary hover:bg-bg",
     variant === "ghost" && "text-ink hover:bg-line/50",
-    variant === "danger" && "bg-danger text-white hover:opacity-90", className)} {...p}>
+    variant === "danger" && "bg-danger text-on-primary hover:opacity-90", className)} {...p}>
     {loading && <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden />}
     {children}
   </button>
@@ -22,7 +22,7 @@ Button.displayName = "Button";
 export const Card = ({ className, ...p }: React.HTMLAttributes<HTMLDivElement>) => <div className={cn("rounded-2xl border border-line bg-card shadow-soft", className)} {...p} />;
 
 export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(({ className, ...p }, ref) => (
-  <input ref={ref} className={cn("min-h-11 w-full rounded-xl border border-line bg-white px-3 text-[15px] placeholder:text-muted/70 focus:border-forest focus:outline-none", className)} {...p} />
+  <input ref={ref} className={cn("min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-[15px] placeholder:text-muted/70 focus:border-forest", className)} {...p} />
 ));
 Input.displayName = "Input";
 
@@ -46,17 +46,20 @@ export const PasswordInput = React.forwardRef<HTMLInputElement, Omit<React.Input
 PasswordInput.displayName = "PasswordInput";
 
 export const Textarea = React.forwardRef<HTMLTextAreaElement, React.TextareaHTMLAttributes<HTMLTextAreaElement>>(({ className, ...p }, ref) => (
-  <textarea ref={ref} className={cn("w-full rounded-xl border border-line bg-white p-3 text-[15px] placeholder:text-muted/70 focus:border-forest focus:outline-none", className)} {...p} />
+  <textarea ref={ref} className={cn("w-full rounded-xl border border-line bg-surface p-3 text-[15px] placeholder:text-muted/70 focus:border-forest", className)} {...p} />
 ));
 Textarea.displayName = "Textarea";
 
 export const Label = ({ className, ...p }: React.LabelHTMLAttributes<HTMLLabelElement>) => <label className={cn("mb-1 block text-sm font-medium", className)} {...p} />;
 export const FieldError = ({ msg }: { msg?: string }) => (msg ? <p role="alert" className="mt-1 text-sm text-danger">{msg}</p> : null);
 
-export const Badge = ({ className, tone = "neutral", ...p }: React.HTMLAttributes<HTMLSpanElement> & { tone?: "neutral" | "green" | "amber" | "red" | "blue" }) => (
+export const Badge = ({ className, tone = "neutral", ...p }: React.HTMLAttributes<HTMLSpanElement> & { tone?: "neutral" | "green" | "amber" | "red" | "blue" | "request" | "new" | "bill" | "warning" }) => (
   <span className={cn("inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
-    tone === "neutral" && "bg-line/70 text-ink", tone === "green" && "bg-forest-soft text-forest", tone === "amber" && "bg-[#F6E7C6] text-[#7A5410]",
-    tone === "red" && "bg-[#F5DAD3] text-danger", tone === "blue" && "bg-[#DCE8F3] text-[#24527A]", className)} {...p} />
+    tone === "neutral" && "bg-line/70 text-ink", tone === "green" && "bg-success-bg text-success",
+    tone === "amber" && "bg-warning-bg text-warning", tone === "red" && "bg-danger-bg text-danger",
+    tone === "blue" && "bg-info-bg text-info", tone === "request" && "bg-request-bg text-request",
+    tone === "new" && "bg-new-bg text-new", tone === "bill" && "bg-bill-bg text-bill",
+    tone === "warning" && "bg-warning-bg text-warning", className)} {...p} />
 );
 
 export const Skeleton = ({ className }: { className?: string }) => <div className={cn("skeleton", className)} />;
@@ -70,7 +73,7 @@ export const Empty = ({ title, hint, action }: { title: string; hint?: string; a
 );
 
 export const ErrorNote = ({ error, retry }: { error: unknown; retry?: () => void }) => (
-  <div role="alert" className="rounded-2xl border border-danger/30 bg-[#FBEDE9] p-4 text-sm">
+  <div role="alert" className="rounded-2xl border border-danger/30 bg-danger-bg p-4 text-sm">
     <p>{(error as any)?.message || "Something went wrong."}</p>
     {retry && <button onClick={retry} className="mt-2 font-medium underline">Try again</button>}
   </div>
@@ -93,7 +96,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       <div aria-live="polite" className="pointer-events-none fixed inset-x-0 top-3 z-[100] flex flex-col items-center gap-2 px-3">
         {items.map((t) => (
           <div key={t.id} className={cn("pointer-events-auto max-w-sm rounded-xl px-4 py-3 text-sm shadow-soft",
-            t.tone === "error" ? "bg-danger text-white" : t.tone === "success" ? "bg-forest text-white" : "bg-ink text-white")}>{t.text}</div>
+            t.tone === "error" ? "bg-danger text-on-primary" : t.tone === "success" ? "bg-forest text-on-primary" : "bg-ink text-on-primary")}>{t.text}</div>
         ))}
       </div>
     </ToastCtx.Provider>

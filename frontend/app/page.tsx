@@ -12,7 +12,7 @@ export default function Home() {
       <div className="relative mx-auto flex min-h-[100dvh] max-w-5xl flex-col px-5 pb-8 pt-5 sm:px-8">
         <header className="flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2 font-display text-xl font-semibold text-forest" aria-label="DineConnect home">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-forest text-white">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-forest text-on-primary">
               <UtensilsCrossed size={20} />
             </span>
             DineConnect
@@ -45,7 +45,7 @@ export default function Home() {
                   <Link href="/customer/login" className="inline-flex min-h-11 items-center justify-center rounded-xl border border-line px-4 text-sm font-medium text-ink hover:bg-paper">
                     Sign in
                   </Link>
-                  <Link href="/customer/signup" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-forest px-4 text-sm font-medium text-white hover:bg-forest-dark">
+                  <Link href="/customer/signup" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-forest px-4 text-sm font-medium text-on-primary hover:bg-forest-dark">
                     Sign up <ChevronRight size={17} />
                   </Link>
                 </div>
@@ -60,7 +60,7 @@ export default function Home() {
                   Create a restaurant workspace or sign in to manage your team, menu and table orders.
                 </p>
                 <div className="mt-6 grid gap-3 sm:grid-cols-2">
-                  <Link href="/staff/login" className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-forest px-4 text-sm font-medium text-white hover:bg-forest-dark">
+                  <Link href="/staff/login" className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-forest px-4 text-sm font-medium text-on-primary hover:bg-forest-dark">
                     Restaurant sign in <ChevronRight size={17} />
                   </Link>
                   <Link href="/staff/signup" className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-line px-4 text-sm font-medium text-ink hover:bg-paper">
@@ -70,7 +70,7 @@ export default function Home() {
               </section>
             </div>
 
-            <section id="dine-in" className="mt-6 flex flex-col gap-4 rounded-2xl border border-line bg-white/80 p-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <section id="dine-in" className="mt-6 flex flex-col gap-4 rounded-2xl border border-line bg-surface/80 p-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
               <div className="flex items-start gap-3">
                 <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-forest-soft text-forest">
                   <QrCode size={20} />

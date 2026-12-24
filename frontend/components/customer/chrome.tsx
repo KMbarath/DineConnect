@@ -39,7 +39,7 @@ export function FloatingCart() {
   const path = usePathname();
   if (!guest || !cart || cart.item_count === 0 || path.startsWith(`${base}/cart`) || path.startsWith(`${base}/checkout`)) return null;
   return (
-    <Link href={`${base}/cart`} className="fixed inset-x-4 bottom-20 z-30 mx-auto flex max-w-md items-center justify-between rounded-2xl bg-forest px-5 py-3.5 text-white shadow-soft">
+    <Link href={`${base}/cart`} className="fixed inset-x-4 bottom-20 z-30 mx-auto flex max-w-md items-center justify-between rounded-2xl bg-forest px-5 py-3.5 text-on-primary shadow-soft">
       <span className="flex items-center gap-2 font-medium"><ShoppingBag size={20} />{cart.item_count} {cart.item_count === 1 ? "item" : "items"} in table cart</span>
       <span className="font-semibold">{money(cart.subtotal)}</span>
     </Link>

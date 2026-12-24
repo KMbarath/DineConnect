@@ -33,10 +33,13 @@ const reservationActions = (reservation: any): OrderAction[] => {
 };
 
 function Tone({ status }: { status: string }) {
-  const tone = ["accepted", "confirmed", "restaurant_confirmed", "checked_in", "ready", "completed"].includes(status) ? "green"
-    : ["preparing", "booked", "awaiting_confirmation", "out_for_delivery", "new"].includes(status) ? "amber"
-      : ["cancelled", "no_show"].includes(status) ? "red" : "neutral";
-  return <Badge tone={tone as "green" | "amber" | "red" | "neutral"} className="capitalize">{status.replaceAll("_", " ")}</Badge>;
+  const tone = ["accepted", "confirmed", "restaurant_confirmed", "checked_in"].includes(status) ? "blue"
+    : ["preparing"].includes(status) ? "amber"
+      : ["booked", "awaiting_confirmation"].includes(status) ? "bill"
+        : ["new", "out_for_delivery"].includes(status) ? "new"
+          : ["ready", "completed"].includes(status) ? "green"
+            : ["cancelled", "no_show"].includes(status) ? "red" : "neutral";
+  return <Badge tone={tone} className="capitalize">{status.replaceAll("_", " ")}</Badge>;
 }
 
 export function CustomerService({ readonly = false }: { readonly?: boolean }) {
@@ -59,8 +62,8 @@ export function CustomerService({ readonly = false }: { readonly?: boolean }) {
   return <div>
     <PageTitle title="Customer orders & reservations" sub="Online pickup, delivery and table bookings — separate from dining-room QR sessions." right={readonly ? <Badge tone="blue">View only</Badge> : undefined} />
     <div role="tablist" aria-label="Customer service" className="mb-4 flex gap-2">
-      <button role="tab" aria-selected={tab === "orders"} onClick={() => setTab("orders")} className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-medium ${tab === "orders" ? "bg-forest text-white" : "border border-line bg-card"}`}><PackageCheck size={17} />Pickup & delivery</button>
-      <button role="tab" aria-selected={tab === "reservations"} onClick={() => setTab("reservations")} className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-medium ${tab === "reservations" ? "bg-forest text-white" : "border border-line bg-card"}`}><CalendarDays size={17} />Reservations</button>
+      <button role="tab" aria-selected={tab === "orders"} onClick={() => setTab("orders")} className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-medium ${tab === "orders" ? "bg-accent text-text" : "border border-line bg-surface text-primary"}`}><PackageCheck size={17} />Pickup & delivery</button>
+      <button role="tab" aria-selected={tab === "reservations"} onClick={() => setTab("reservations")} className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-medium ${tab === "reservations" ? "bg-accent text-text" : "border border-line bg-surface text-primary"}`}><CalendarDays size={17} />Reservations</button>
     </div>
     {data.isLoading && <Skeleton className="h-40" />}
     {data.error && <ErrorNote error={data.error} retry={() => data.refetch()} />}

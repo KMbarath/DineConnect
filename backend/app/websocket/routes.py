@@ -46,7 +46,7 @@ def _check_room(token: str, room_id: uuid.UUID):
     with SessionLocal() as db:
         ctx = resolve_guest(db, token)
         games.check_access(db, db.get(GameRoom, room_id), ctx.session)
-        return games.room_view(db, db.get(GameRoom, room_id))
+        return games.room_view(db, db.get(GameRoom, room_id), ctx.guest.id)
 
 
 @router.websocket("/ws/session")

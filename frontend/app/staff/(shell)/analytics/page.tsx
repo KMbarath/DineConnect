@@ -1,7 +1,3 @@
-"use client";
-import { Analytics } from "@/components/staff/analytics";
-import { PageTitle } from "@/components/staff/common";
+import { redirect } from "next/navigation";
 
-export default function AnalyticsPage() {
-  return (<><PageTitle title="Analytics" sub="Computed from your real orders and payments." /><Analytics /></>);
-}
+export default function AnalyticsPage() { redirect("/owner/dashboard"); }

@@ -42,4 +42,22 @@ describe("separate online customer ordering", () => {
     expect(customerRequestMock).not.toHaveBeenCalled();
     queryClient.clear();
   });
+
+  it("shows a closed status and prevents adding items or reviewing an order", async () => {
+    requestMock.mockImplementation((path: string) => Promise.resolve(path === "/customer/restaurant"
+      ? {
+          name: "The Grand Kitchen",
+          slug: "the-grand-kitchen",
+          online_order_status: { status: "closed", is_open: false, message: "Closed now. Check back during opening hours." },
+        }
+      : { items: [{ id: "dish-1", name: "Veg Burger", price: "120.00", available: true, variants: [], addons: [] }] }));
+    const queryClient = new QueryClient();
+    render(<QueryClientProvider client={queryClient}><ToastProvider><OnlineStore /></ToastProvider></QueryClientProvider>);
+
+    expect(await screen.findByText("Closed now. Check back during opening hours.")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Closed" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: /Review order/ })).toHaveProperty("disabled", true);
+    expect(screen.getByText("0 items")).toBeTruthy();
+    queryClient.clear();
+  });
 });

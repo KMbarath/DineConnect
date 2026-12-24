@@ -1,9 +1,9 @@
 import uuid
-from datetime import datetime
+from datetime import datetime, time
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 
 class LoginIn(BaseModel):
@@ -249,6 +249,33 @@ class SettingsIn(BaseModel):
     session_code_length: int | None = Field(default=None, ge=4, le=10)
     session_code_ttl_minutes: int | None = Field(default=None, ge=1, le=240)
     session_idle_expiry_hours: int | None = Field(default=None, ge=1, le=48)
+
+
+class DailyOnlineHoursIn(BaseModel):
+    closed: bool = False
+    opens_at: time | None = None
+    closes_at: time | None = None
+
+    @model_validator(mode="after")
+    def validate_opening_times(self):
+        if not self.closed and (self.opens_at is None or self.closes_at is None):
+            raise ValueError("Set both opening and closing times, or mark the day closed.")
+        if not self.closed and self.opens_at == self.closes_at:
+            raise ValueError("Opening and closing times must be different.")
+        return self
+
+
+class OnlineOrderSettingsIn(BaseModel):
+    enabled: bool
+    hours: dict[Literal["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"], DailyOnlineHoursIn] | None
+
+    @model_validator(mode="after")
+    def require_all_weekdays(self):
+        if self.hours is not None and set(self.hours) != {
+            "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"
+        }:
+            raise ValueError("Opening hours must include every day of the week.")
+        return self
 
 
 class WifiIn(BaseModel):

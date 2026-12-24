@@ -15,7 +15,7 @@ from app.database.session import get_db
 from app.models import (MenuCategory, MenuItem, MenuItemAddon, MenuItemImage, MenuItemVariant, Restaurant, RestaurantSettings,
                         RestaurantLogo, RestaurantReservation, RestaurantStaff, RestaurantTable, RestaurantWifiSettings, Role, TableQRCode, User, UserRole, OPEN_STATUSES, TableSession)
 from app.models.base import utcnow
-from app.schemas.api import (CategoryIn, ItemIn, RestaurantIn, RestaurantLogoUploadIn, RestaurantPatchIn, SettingsIn, StaffIn, StaffPatchIn, TableIn, WifiIn)
+from app.schemas.api import (CategoryIn, ItemIn, OnlineOrderSettingsIn, RestaurantIn, RestaurantLogoUploadIn, RestaurantPatchIn, SettingsIn, StaffIn, StaffPatchIn, TableIn, WifiIn)
 from app.services import events
 from app.services.pricing import get_settings_row
 
@@ -308,7 +308,7 @@ def delete_staff(staff_id: uuid.UUID, ctx: StaffCtx = Depends(tenant_staff(*OWNE
 
 
 # ---------- settings & wifi ----------
-def _settings_out(s: RestaurantSettings): return {"tax_percent": str(s.tax_percent), "service_charge_percent": str(s.service_charge_percent), "discount_percent": str(s.discount_percent), "session_code_length": s.session_code_length, "session_code_ttl_minutes": s.session_code_ttl_minutes, "session_idle_expiry_hours": s.session_idle_expiry_hours}
+def _settings_out(s: RestaurantSettings): return {"tax_percent": str(s.tax_percent), "service_charge_percent": str(s.service_charge_percent), "discount_percent": str(s.discount_percent), "session_code_length": s.session_code_length, "session_code_ttl_minutes": s.session_code_ttl_minutes, "session_idle_expiry_hours": s.session_idle_expiry_hours, "online_orders_enabled": s.online_orders_enabled, "online_hours": s.online_hours}
 
 
 @router.get("/settings")
@@ -329,6 +329,17 @@ def put_settings(body: SettingsIn, ctx: StaffCtx = Depends(tenant_staff(*OWNER))
     events.audit(db, "settings.updated", restaurant_id=ctx.restaurant_id, actor_type="staff", actor_id=ctx.user.id, meta=body.model_dump(exclude_none=True, mode="json"))
     db.commit()
     return _settings_out(s)
+
+
+@router.put("/online-order-settings")
+def put_online_order_settings(body: OnlineOrderSettingsIn, ctx: StaffCtx = Depends(tenant_staff(*OWNER)), db: Session = Depends(get_db)):
+    s = get_settings_row(db, ctx.restaurant_id)
+    s.online_orders_enabled = body.enabled
+    s.online_hours = body.model_dump(mode="json")["hours"]
+    events.audit(db, "online_order_settings.updated", restaurant_id=ctx.restaurant_id, actor_type="staff",
+                 actor_id=ctx.user.id, meta=body.model_dump(mode="json"))
+    db.commit()
+    return {"enabled": s.online_orders_enabled, "hours": s.online_hours}
 
 
 @router.put("/restaurant")

@@ -27,9 +27,10 @@ export default function Checkout() {
     setBusy(true); setErr(null);
     try {
       const o = await call("/payments/create-order", { method: "POST" });
+      const primaryColor = getComputedStyle(document.documentElement).getPropertyValue("--primary").trim();
       const rz = new window.Razorpay({
         key: o.key_id, amount: o.amount, currency: o.currency, order_id: o.razorpay_order_id, name: q.data.restaurant_name, description: `Table ${q.data.table_number} bill`,
-        theme: { color: "#1F4D3A" },
+        theme: { color: primaryColor },
         // The success callback is only a hint; the server verifies the signature before anything is marked paid.
         handler: async (r: any) => {
           try {

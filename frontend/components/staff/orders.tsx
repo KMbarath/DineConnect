@@ -38,9 +38,9 @@ export function OrderActions({ o }: { o: any }) {
 
 export function OrderCard({ o, compact }: { o: any; compact?: boolean }) {
   return (
-    <Card className={cn("space-y-3 p-4", o.status === "new" && "border-[#24527A] ring-2 ring-[#24527A]/20")}>
+    <Card className={cn("space-y-3 p-4", o.status === "new" && "border-[var(--info)] ring-2 ring-[var(--info)]/20")}>
       <div className="flex items-center justify-between"><div><p className="font-display text-xl leading-none">#{o.order_number}</p><p className="mt-1 text-sm text-muted">{o.table_numbers?.length > 1 ? `Tables ${o.table_numbers.map((number: number) => String(number).padStart(2, "0")).join(", ")}` : `Table ${String(o.table_number).padStart(2, "0")}`} · {o.host_name}'s party</p></div><div className="text-right"><StatusBadge s={o.status} /><p className="mt-1 flex items-center justify-end gap-1 text-xs text-muted"><Clock size={12} />{timeAgo(o.placed_at)}</p></div></div>
-      <ul className="space-y-1.5 text-[15px]">{o.items.map((i: any) => <li key={i.id}><b>{i.quantity}×</b> {i.name}{i.variant_name && ` (${i.variant_name})`}{i.addons?.length > 0 && <span className="text-sm text-muted"> + {i.addons.map((a: any) => a.name).join(", ")}</span>}{i.instructions && <p className="ml-5 rounded bg-[#F6E7C6] px-2 py-0.5 text-sm">⚠ {i.instructions}</p>}</li>)}</ul>
+      <ul className="space-y-1.5 text-[15px]">{o.items.map((i: any) => <li key={i.id}><b>{i.quantity}×</b> {i.name}{i.variant_name && ` (${i.variant_name})`}{i.addons?.length > 0 && <span className="text-sm text-muted"> + {i.addons.map((a: any) => a.name).join(", ")}</span>}{i.instructions && <p className="ml-5 rounded bg-[var(--bill-bg)] px-2 py-0.5 text-sm">⚠ {i.instructions}</p>}</li>)}</ul>
       {o.estimated_ready_at && ["accepted", "preparing"].includes(o.status) && <p className="text-xs text-muted">Target ready {new Date(o.estimated_ready_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</p>}
       {!compact && <p className="text-sm text-muted">Total {money(o.total)}</p>}
       <OrderActions o={o} />
@@ -57,7 +57,7 @@ export function OrdersTable({ title }: { title?: string }) {
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
         <Input className="max-w-[12rem]" placeholder="Search order #" aria-label="Search order number" value={q} onChange={(e) => setQ(e.target.value)} />
-        <select aria-label="Status" className="min-h-11 rounded-xl border border-line bg-white px-3" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">All statuses</option>{["new", "accepted", "preparing", "ready", "served", "cancelled"].map((s) => <option key={s}>{s}</option>)}</select>
+        <select aria-label="Status" className="min-h-11 rounded-xl border border-line bg-surface px-3" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">All statuses</option>{["new", "accepted", "preparing", "ready", "served", "cancelled"].map((s) => <option key={s}>{s}</option>)}</select>
         <Input type="date" aria-label="From date" className="max-w-[10rem]" value={from} onChange={(e) => setFrom(e.target.value)} /><Input type="date" aria-label="To date" className="max-w-[10rem]" value={to} onChange={(e) => setTo(e.target.value)} />
       </div>
       {me.role === "kitchen" && <OnlineKitchenOrders />}
@@ -106,7 +106,7 @@ function OnlineKitchenOrders() {
             {stageOrders.length === 0 ? <p className="p-4 text-center text-sm text-muted">Nothing here</p> : stageOrders.map((order) => {
               const nextStatus = status === "new" ? "accepted" : status === "accepted" ? "preparing" : order.fulfillment === "pickup" ? "ready" : "out_for_delivery";
               const actionLabel = status === "new" ? "Accept order" : status === "accepted" ? "Start preparing" : order.fulfillment === "pickup" ? "Mark ready" : "Hand to delivery";
-              return <Card key={order.id} className="space-y-3 border-[#24527A]/30 p-4">
+              return <Card key={order.id} className="space-y-3 border-[var(--info)]/30 p-4">
                 <div className="flex items-start justify-between gap-2">
                   <div><p className="font-display text-xl">#{order.order_number}</p><p className="text-sm text-muted">{order.fulfillment === "delivery" ? "Delivery" : "Pickup"} · {order.customer_name}</p></div>
                   <StatusBadge s={order.status} />
@@ -115,7 +115,7 @@ function OnlineKitchenOrders() {
                   {order.items.map((item: any) => <li key={item.id}>
                     <b>{item.quantity}×</b> {item.name}{item.variant_name && ` (${item.variant_name})`}
                     {item.addons?.length > 0 && <span className="text-muted"> + {item.addons.map((addon: any) => addon.name).join(", ")}</span>}
-                    {item.instructions && <p className="ml-5 rounded bg-[#F6E7C6] px-2 py-0.5">⚠ {item.instructions}</p>}
+                    {item.instructions && <p className="ml-5 rounded bg-[var(--bill-bg)] px-2 py-0.5">⚠ {item.instructions}</p>}
                   </li>)}
                 </ul>
                 {order.note && <p className="rounded bg-paper p-2 text-sm"><b>Customer note:</b> {order.note}</p>}
@@ -139,8 +139,8 @@ export function KitchenBoard() {
   return (
     <div className="space-y-4">
       <div role="tablist" aria-label="Kitchen order type" className="flex gap-2">
-        <button role="tab" aria-selected={board === "dine-in"} onClick={() => setBoard("dine-in")} className={`min-h-11 rounded-xl px-4 text-sm font-medium ${board === "dine-in" ? "bg-forest text-white" : "border border-line bg-card"}`}>Dine-in</button>
-        <button role="tab" aria-selected={board === "online"} onClick={() => setBoard("online")} className={`min-h-11 rounded-xl px-4 text-sm font-medium ${board === "online" ? "bg-forest text-white" : "border border-line bg-card"}`}>Online orders</button>
+        <button role="tab" aria-selected={board === "dine-in"} onClick={() => setBoard("dine-in")} className={`min-h-11 rounded-xl px-4 text-sm font-medium ${board === "dine-in" ? "bg-accent text-text" : "border border-line bg-surface text-primary"}`}>Dine-in</button>
+        <button role="tab" aria-selected={board === "online"} onClick={() => setBoard("online")} className={`min-h-11 rounded-xl px-4 text-sm font-medium ${board === "online" ? "bg-accent text-text" : "border border-line bg-surface text-primary"}`}>Online orders</button>
       </div>
       {board === "dine-in" ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {COLS.map((c) => { const l = orders.filter((o) => o.status === c.k); return (

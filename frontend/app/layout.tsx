@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   title: "DineConnect — Table-side ordering",
   description: "Scan, browse, order and pay directly from your restaurant table.",
 };
-export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#F7F3EC" };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#FAF6EC" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

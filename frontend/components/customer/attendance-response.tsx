@@ -31,7 +31,7 @@ function AttendanceResponse() {
         <Button type="button" variant={action === "confirm" ? "primary" : "outline"} onClick={() => setAction("confirm")}>I’m coming</Button>
         <Button type="button" variant={action === "cancel" ? "danger" : "outline"} onClick={() => setAction("cancel")}>Cancel booking</Button>
       </div>
-      {error && <p role="alert" className="mt-4 rounded-xl bg-[#FBEDE9] p-3 text-left text-sm text-danger">{error}</p>}
+      {error && <p role="alert" className="mt-4 rounded-xl bg-[var(--danger-bg)] p-3 text-left text-sm text-danger">{error}</p>}
       <Button className="mt-4 w-full" loading={busy} onClick={respond}>{action === "confirm" ? "Confirm attendance" : "Cancel reservation"}</Button>
     </>}
   </Card>;
